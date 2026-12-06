@@ -1,4 +1,4 @@
-import { Timestamp } from "firebase-admin/firestore";
+import { Timestamp } from 'firebase-admin/firestore';
 /** Transaction type enum - must match Dart enums.dart */
 export declare enum TransactionType {
     RENT_PAYMENT = "RENT_PAYMENT",
@@ -83,7 +83,7 @@ export interface TenantData {
 /** Device token document structure */
 export interface DeviceTokenData {
     token: string;
-    platform: "android" | "ios";
+    platform: 'android' | 'ios';
     createdAt: Timestamp;
     lastUsedAt?: Timestamp;
 }

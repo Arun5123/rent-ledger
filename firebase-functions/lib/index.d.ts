@@ -1,6 +1,6 @@
-import * as functions from "firebase-functions";
-import { rebuildMonthlyLedger, rebuildLedgersInRange, formatPeriod } from "./ledger_rollup";
-import { sendFcmToToken, calculatePendingDues } from "./fcm_notifications";
+import * as functions from 'firebase-functions';
+import { rebuildMonthlyLedger, rebuildLedgersInRange, formatPeriod } from './ledger_rollup';
+import { sendFcmToToken, calculatePendingDues } from './fcm_notifications';
 /**
  * Scheduled function to run on the 1st of every month at 02:00 UTC
  * to rebuild the previous month's ledger.

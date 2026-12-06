@@ -1,6 +1,8 @@
-import { initializeTestEnvironment, RulesTestEnvironment, RulesTestContext } from "@firebase/rules-unit-testing";
+import { initializeTestEnvironment, RulesTestEnvironment } from "@firebase/rules-unit-testing";
 import { readFileSync } from "fs";
 import { resolve } from "path";
+import * as firebase from "firebase/compat/app";
+import "firebase/compat/firestore";
 
 describe("Firestore Security Rules", () => {
   let testEnv: RulesTestEnvironment;
@@ -11,7 +13,7 @@ describe("Firestore Security Rules", () => {
       projectId,
       firestore: {
         rules: readFileSync(
-          resolve(__dirname, "../../firestore.rules"),
+          resolve(__dirname, "../firestore.rules"),
           "utf8"
         ),
       },
@@ -19,20 +21,26 @@ describe("Firestore Security Rules", () => {
   });
 
   afterAll(async () => {
-    await testEnv.cleanup();
+    if (testEnv) {
+      await testEnv.cleanup();
+    }
   });
 
   beforeEach(async () => {
-    await testEnv.clearFirestore();
+    if (testEnv) {
+      await testEnv.clearFirestore();
+    }
   });
 
   describe("User documents", () => {
     it("allows user to read own document", async () => {
       const user = testEnv.authenticatedContext("user-123");
-      const userRef = testEnv.firestore().collection("users").doc("user-123");
+      const db = user.firestore();
+      const userRef = db.collection("users").doc("user-123");
 
       await testEnv.withSecurityRulesDisabled(async (context) => {
-        await context.firestore().collection("users").doc("user-123").set({
+        const cdb = context.firestore();
+        await cdb.collection("users").doc("user-123").set({
           uid: "user-123",
           name: "Test User",
           currency: "INR",
@@ -45,16 +53,17 @@ describe("Firestore Security Rules", () => {
         });
       });
 
-      await expect(user.get(userRef)).resolves.toBeDefined();
+      const snap = await userRef.get();
+      expect(snap.exists).toBe(true);
     });
 
     it("denies user to read another user's document", async () => {
       const user1 = testEnv.authenticatedContext("user-123");
       const user2 = testEnv.authenticatedContext("user-456");
-      const user1Ref = testEnv.firestore().collection("users").doc("user-123");
 
       await testEnv.withSecurityRulesDisabled(async (context) => {
-        await context.firestore().collection("users").doc("user-123").set({
+        const cdb = context.firestore();
+        await cdb.collection("users").doc("user-123").set({
           uid: "user-123",
           name: "Test User",
           currency: "INR",
@@ -67,17 +76,19 @@ describe("Firestore Security Rules", () => {
         });
       });
 
-      await expect(user2.get(user1Ref)).rejects.toThrow();
+      await expect(user2.firestore().collection("users").doc("user-123").get()).rejects.toThrow();
     });
   });
 
   describe("Properties", () => {
     it("allows owner to read own properties", async () => {
       const user = testEnv.authenticatedContext("user-123");
-      const propRef = user.firestore().collection("properties").doc("prop-1");
+      const db = user.firestore();
+      const propRef = db.collection("properties").doc("prop-1");
 
       await testEnv.withSecurityRulesDisabled(async (context) => {
-        await context.firestore().collection("users/user-123/properties").doc("prop-1").set({
+        const cdb = context.firestore();
+        await cdb.collection("users/user-123/properties").doc("prop-1").set({
           propertyId: "prop-1",
           propertyName: "Test Property",
           address: "123 Test St",
@@ -97,17 +108,20 @@ describe("Firestore Security Rules", () => {
         });
       });
 
-      await expect(user.get(propRef)).resolves.toBeDefined();
+      const snap = await propRef.get();
+      expect(snap.exists).toBe(true);
     });
   });
 
   describe("Transactions", () => {
     it("allows owner to create valid transaction", async () => {
       const user = testEnv.authenticatedContext("user-123");
-      const txnRef = user.firestore().collection("properties/prop-1/transactions").doc("txn-1");
+      const db = user.firestore();
+      const txnRef = db.collection("properties/prop-1/transactions").doc("txn-1");
 
       await testEnv.withSecurityRulesDisabled(async (context) => {
-        await context.firestore().collection("users/user-123/properties").doc("prop-1").set({
+        const cdb = context.firestore();
+        await cdb.collection("users/user-123/properties").doc("prop-1").set({
           propertyId: "prop-1",
           propertyName: "Test Property",
           address: "123 Test St",
@@ -128,7 +142,7 @@ describe("Firestore Security Rules", () => {
       });
 
       await expect(
-        user.set(txnRef, {
+        txnRef.set({
           transactionId: "txn-1",
           propertyId: "prop-1",
           ownerId: "user-123",
@@ -148,10 +162,12 @@ describe("Firestore Security Rules", () => {
   describe("Monthly Ledgers", () => {
     it("allows owner to read monthly ledger", async () => {
       const user = testEnv.authenticatedContext("user-123");
-      const ledgerRef = user.firestore().collection("monthly_ledgers").doc("2024-01");
+      const db = user.firestore();
+      const ledgerRef = db.collection("monthly_ledgers").doc("2024-01");
 
       await testEnv.withSecurityRulesDisabled(async (context) => {
-        await context.firestore().collection("users/user-123/monthly_ledgers").doc("2024-01").set({
+        const cdb = context.firestore();
+        await cdb.collection("users/user-123/monthly_ledgers").doc("2024-01").set({
           period: "2024-01",
           year: 2024,
           month: 1,
@@ -168,7 +184,8 @@ describe("Firestore Security Rules", () => {
         });
       });
 
-      await expect(user.get(ledgerRef)).resolves.toBeDefined();
+      const snap = await ledgerRef.get();
+      expect(snap.exists).toBe(true);
     });
   });
 });

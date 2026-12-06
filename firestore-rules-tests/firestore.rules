@@ -1,0 +1,290 @@
+rules_version = '2';
+
+// Ownership-based rules. Every document lives under `users/{uid}` so a single
+// ownership check covers the whole tree. Anything not explicitly allowed here
+// is denied by default.
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ------------------------------------------------------------- helpers
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(uid) {
+      return isSignedIn() && request.auth.uid == uid;
+    }
+
+    // Check if running from Cloud Functions (admin SDK bypass)
+    function isAdmin() {
+      return request.auth.token.admin == true;
+    }
+
+    function validPropertyType(value) {
+      return value in ['APARTMENT', 'INDEPENDENT_HOUSE', 'VILLA', 'SHOP', 'OFFICE', 'PG_HOSTEL', 'WAREHOUSE', 'OTHER'];
+    }
+
+    function validPropertyStatus(value) {
+      return value in ['VACANT', 'OCCUPIED', 'UNDER_MAINTENANCE'];
+    }
+
+    function validElectricityBillingType(value) {
+      return value in ['SUB_METER', 'DIRECT_EB', 'FIXED'];
+    }
+
+    function validTenantStatus(value) {
+      return value in ['ACTIVE', 'EXITED'];
+    }
+
+    function validTransactionType(value) {
+      return value in ['RENT_PAYMENT', 'MAINTENANCE_FEE', 'EB_BILL', 'WATER_BILL', 'ADVANCE_RECEIVED', 'ADVANCE_REFUND', 'PROPERTY_EXPENSE', 'OTHER', 'WAIVER'];
+    }
+
+    function validTransactionCategory(value) {
+      return value in ['INCOME', 'EXPENSE'];
+    }
+
+    function validPaymentMethod(value) {
+      return value in ['CASH', 'UPI', 'BANK_TRANSFER', 'CHEQUE', 'OTHER'];
+    }
+
+    // Validates phone number format - simple sanity check for Indian numbers
+    function validPhone(value) {
+      if !(value is string) { return false; }
+      return value.matches('^(\\+91|0)?[0-9]{10}$');
+    }
+
+    // Validates currency is a 3-letter ISO code
+    function validCurrency(value) {
+      if !(value is string) { return false; }
+      return value.matches('^[A-Z]{3}$');
+    }
+
+    // Validates notes length
+    function validNotes(value) {
+      if value == null { return true; }
+      if !(value is string) { return false; }
+      return value.size() <= 500;
+    }
+
+    // Validates URL format for external references
+    function validUrl(value) {
+      if value == null { return true; }
+      if !(value is string) { return false; }
+      return value.matches('^https?://.+');
+    }
+
+    // Validates YYYY-MM format for billing period
+    function validBillingPeriod(value) {
+      if !(value is string) { return false; }
+      if (!value.matches('^[0-9]{4}-[0-9]{2}$')) { return false; }
+      let parts = value.split('-');
+      let year = int(parts[0]);
+      let month = int(parts[1]);
+      return year >= 2020 && year <= 2100 && month >= 1 && month <= 12;
+    }
+
+    // -------------------------------------------------------- shape checks
+    function validUser(data) {
+      return data.keys().hasAll(['uid', 'name', 'currency', 'defaultRatePerUnit', 'notificationsEnabled', 'rentReminderDay', 'onboardingComplete', 'createdAt', 'updatedAt'])
+        && data.uid == request.auth.uid
+        && data.name is string && data.name.size() <= 100
+        && validCurrency(data.currency)
+        && data.defaultRatePerUnit is number && data.defaultRatePerUnit >= 0
+        && data.notificationsEnabled is bool
+        && data.rentReminderDay is int && data.rentReminderDay >= 1 && data.rentReminderDay <= 28
+        && data.onboardingComplete is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function validProperty(data) {
+      return data.keys().hasAll(['propertyId', 'propertyName', 'address', 'city', 'type', 'currentStatus', 'baseRent', 'baseMaintenance', 'electricityBillingType', 'currentEbMeterReading', 'ratePerUnit', 'fixedEbAmount', 'photos', 'isArchived', 'createdAt', 'updatedAt'])
+        && data.propertyId is string
+        && data.propertyName is string && data.propertyName.size() <= 100
+        && data.address is string && data.address.size() <= 200
+        && data.city is string && data.city.size() <= 50
+        && validPropertyType(data.type)
+        && validPropertyStatus(data.currentStatus)
+        && validElectricityBillingType(data.electricityBillingType)
+        && data.baseRent is number && data.baseRent >= 0
+        && data.baseMaintenance is number && data.baseMaintenance >= 0
+        && data.currentEbMeterReading is number && data.currentEbMeterReading >= 0
+        && data.ratePerUnit is number && data.ratePerUnit >= 0
+        && data.fixedEbAmount is number && data.fixedEbAmount >= 0
+        && data.photos is list
+        && data.isArchived is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function validTenant(data) {
+      return data.keys().hasAll(['tenantId', 'propertyId', 'ownerId', 'name', 'phone', 'advanceDepositAmount', 'leaseStartDate', 'status', 'createdAt', 'updatedAt'])
+        && data.tenantId is string
+        && data.propertyId is string
+        && data.ownerId is string && data.ownerId == request.auth.uid
+        && data.name is string
+        && validPhone(data.phone)
+        && data.advanceDepositAmount is number && data.advanceDepositAmount >= 0
+        && data.leaseStartDate is timestamp
+        && validTenantStatus(data.status)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function validTransaction(data) {
+      return data.keys().hasAll(['transactionId', 'propertyId', 'ownerId', 'type', 'category', 'amount', 'paymentMethod', 'billingPeriod', 'recordedAt', 'createdBy', 'createdAt'])
+        && data.transactionId is string
+        && data.propertyId is string
+        && data.ownerId is string && data.ownerId == request.auth.uid
+        && validTransactionType(data.type)
+        && validTransactionCategory(data.category)
+        && data.amount is number && data.amount >= 0 && data.amount <= 100000000
+        && validPaymentMethod(data.paymentMethod)
+        && validBillingPeriod(data.billingPeriod)
+        && data.recordedAt is timestamp
+        && data.createdBy is string && data.createdBy == request.auth.uid
+        && data.createdAt is timestamp
+        && (data.tenantId == null || data.tenantId is string)
+        && (data.tenantName == null || data.tenantName is string && data.tenantName.size() <= 100)
+        && (data.ebDetails == null || data.ebDetails is map)
+        && (data.expenseCategory == null || data.expenseCategory is string)
+        && (data.meterPhotoUrl == null || validUrl(data.meterPhotoUrl))
+        && (data.notes == null || validNotes(data.notes))
+        && (data.receiptUrl == null || validUrl(data.receiptUrl));
+    }
+
+    function validMonthlyLedger(data) {
+      return data.keys().hasAll(['period', 'year', 'month', 'totalRentCollected', 'totalMaintenanceCollected', 'totalEbCollected', 'totalOtherIncome', 'totalExpensesIncurred', 'pendingDues', 'pendingTenantCount', 'propertyBreakdown', 'transactionCount', 'updatedAt'])
+        && data.period is string
+        && validBillingPeriod(data.period)
+        && data.year is int
+        && data.month is int
+        && data.month >= 1 && data.month <= 12
+        && data.totalRentCollected is number
+        && data.totalMaintenanceCollected is number
+        && data.totalEbCollected is number
+        && data.totalOtherIncome is number
+        && data.totalExpensesIncurred is number
+        && data.pendingDues is number
+        && data.pendingTenantCount is int
+        && data.transactionCount is int
+        && data.updatedAt is timestamp;
+    }
+
+    // ------------------------------------------------------------- user
+    match /users/{uid} {
+      allow read: if isOwner(uid);
+      allow create: if isOwner(uid)
+        && validUser(request.resource.data)
+        && request.resource.data.uid == uid;
+      allow update: if isOwner(uid)
+        && validUser(request.resource.data)
+        && request.resource.data.uid == uid
+        && request.resource.data.uid == resource.data.uid
+        && request.resource.data.createdAt == resource.data.createdAt;
+      allow delete: if isOwner(uid);
+
+      // ----------------------------------------------------- properties
+      match /properties/{propertyId} {
+        allow read: if isOwner(uid);
+        allow create: if isOwner(uid)
+          && validProperty(request.resource.data)
+          && request.resource.data.propertyId == propertyId;
+        allow update: if isOwner(uid)
+          && validProperty(request.resource.data)
+          && request.resource.data.propertyId == resource.data.propertyId
+          && request.resource.data.createdAt == resource.data.createdAt;
+        allow delete: if isOwner(uid);
+
+        // ------------------------------------------------------- tenants
+        match /tenants/{tenantId} {
+          allow read: if isOwner(uid);
+          allow create: if isOwner(uid)
+            && validTenant(request.resource.data)
+            && request.resource.data.tenantId == tenantId
+            && request.resource.data.propertyId == propertyId;
+          allow update: if isOwner(uid)
+            && validTenant(request.resource.data)
+            && request.resource.data.tenantId == resource.data.tenantId
+            && request.resource.data.ownerId == resource.data.ownerId
+            && request.resource.data.propertyId == resource.data.propertyId
+            && request.resource.data.createdAt == resource.data.createdAt;
+          allow delete: if isOwner(uid);
+        }
+
+        // -------------------------------------------------- transactions
+        match /transactions/{transactionId} {
+          allow read: if isOwner(uid);
+          allow create: if isOwner(uid)
+            && validTransaction(request.resource.data)
+            && request.resource.data.transactionId == transactionId
+            && request.resource.data.propertyId == propertyId;
+          allow update: if isOwner(uid)
+            && validTransaction(request.resource.data)
+            && request.resource.data.transactionId == resource.data.transactionId
+            && request.resource.data.ownerId == resource.data.ownerId
+            && request.resource.data.propertyId == resource.data.propertyId
+            && request.resource.data.createdAt == resource.data.createdAt;
+          allow delete: if isOwner(uid);
+        }
+      }
+
+      // ------------------------------------------------ monthly ledgers
+      // Written by Cloud Functions (admin SDK). Client can read/write optimistically.
+      // Period cannot change once written - it's the document ID.
+      match /monthly_ledgers/{period} {
+        allow read: if isOwner(uid);
+        allow create: if isOwner(uid) && validMonthlyLedger(request.resource.data)
+          && request.resource.data.period == period;
+        allow update: if (isOwner(uid) && validMonthlyLedger(request.resource.data)
+          && request.resource.data.period == period
+          && request.resource.data.year == resource.data.year
+          && request.resource.data.month == resource.data.month)
+          || (request.auth.token.admin == true);
+        allow delete: if isOwner(uid);
+      }
+
+      // ------------------------------------------------- notifications
+      // Nothing writes these from the client, but account deletion has to be
+      // able to clear them.
+      match /notifications/{notificationId} {
+        allow read: if isOwner(uid);
+        allow delete: if isOwner(uid);
+      }
+
+      // --------------------------------------------------- export jobs
+      // Same as above: client-side only ever removes these.
+      match /export_jobs/{jobId} {
+        allow read: if isOwner(uid);
+        allow delete: if isOwner(uid);
+      }
+
+      // ------------------------------------------------------- devices
+      // FCM registration tokens, owned by the user.
+      match /devices/{token} {
+        allow read, write: if isOwner(uid);
+      }
+
+      // --------------------------------------------------- rollup logs
+      // Written by Cloud Functions for progress tracking.
+      match /rollup_logs/{logId} {
+        allow read: if request.auth != null;
+        allow create: if request.auth != null;
+        allow update, delete: if false;
+      }
+    }
+
+    // ------------------------------------------------ collection groups
+    // Read-only rules so the app's collectionGroup('tenants') and
+    // collectionGroup('transactions') queries work. Rules are additive, so
+    // these never widen the nested write rules above.
+    match /{path=**}/tenants/{tenantId} {
+      allow read: if isSignedIn() && resource.data.ownerId == request.auth.uid;
+    }
+
+    match /{path=**}/transactions/{transactionId} {
+      allow read: if isSignedIn() && resource.data.ownerId == request.auth.uid;
+    }
+  }
+}

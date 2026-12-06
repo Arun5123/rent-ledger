@@ -1,25 +1,25 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
 const firestore_1 = require("firebase-admin/firestore");
-describe("FCM Notifications", () => {
-    describe("DeviceTokenData interface", () => {
-        it("defines expected token structure", () => {
+describe('FCM Notifications', () => {
+    describe('DeviceTokenData interface', () => {
+        it('defines expected token structure', () => {
             const token = {
-                token: "test-token-123",
-                platform: "android",
+                token: 'test-token-123',
+                platform: 'android',
                 createdAt: firestore_1.Timestamp.now(),
             };
-            expect(token.token).toBe("test-token-123");
-            expect(token.platform).toBe("android");
+            expect(token.token).toBe('test-token-123');
+            expect(token.platform).toBe('android');
             expect(token.createdAt).toBeDefined();
         });
-        it("supports iOS platform", () => {
+        it('supports iOS platform', () => {
             const token = {
-                token: "ios-token-456",
-                platform: "ios",
+                token: 'ios-token-456',
+                platform: 'ios',
                 createdAt: firestore_1.Timestamp.now(),
             };
-            expect(token.platform).toBe("ios");
+            expect(token.platform).toBe('ios');
         });
     });
     // Integration tests for calculatePendingDues are complex to mock properly
