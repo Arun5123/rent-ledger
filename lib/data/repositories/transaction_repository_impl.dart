@@ -118,7 +118,17 @@ class FirestoreTransactionRepository implements TransactionRepository {
       guardAsync(() async {
         Query<Map<String, dynamic>> query = _db
             .collectionGroup(FsPaths.transactions)
-            .where('ownerId', isEqualTo: uid)
+            .where('ownerId', isEqualTo: uid);
+
+        // Equality filters come before range filters for proper index usage.
+        if (filter.propertyId != null) {
+          query = query.where('propertyId', isEqualTo: filter.propertyId);
+        }
+        if (filter.tenantId != null) {
+          query = query.where('tenantId', isEqualTo: filter.tenantId);
+        }
+
+        query = query
             .where(
               'recordedAt',
               isGreaterThanOrEqualTo: Timestamp.fromDate(filter.from),
@@ -127,13 +137,6 @@ class FirestoreTransactionRepository implements TransactionRepository {
               'recordedAt',
               isLessThanOrEqualTo: Timestamp.fromDate(filter.to),
             );
-
-        if (filter.propertyId != null) {
-          query = query.where('propertyId', isEqualTo: filter.propertyId);
-        }
-        if (filter.tenantId != null) {
-          query = query.where('tenantId', isEqualTo: filter.tenantId);
-        }
 
         final snapshot = await query
             .orderBy('recordedAt', descending: true)
