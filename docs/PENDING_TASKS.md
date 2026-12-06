@@ -97,7 +97,7 @@ If schema changes (e.g., new fields in Tenant), ensure `fromJson` handles missin
 ## Future Enhancements
 
 ### High Priority
-- [ ] Cloud Function for monthly ledger aggregation
+- [x] Cloud Function for monthly ledger aggregation
 - [ ] Automated rent reminder notifications
 - [ ] Multi-device sync testing
 - [ ] Offline mutation queue

@@ -15,6 +15,11 @@ service cloud.firestore {
       return isSignedIn() && request.auth.uid == uid;
     }
 
+    // Check if running from Cloud Functions (admin SDK bypass)
+    function isAdmin() {
+      return request.auth.token.admin == true;
+    }
+
     function validPropertyType(value) {
       return value in ['APARTMENT', 'INDEPENDENT_HOUSE', 'VILLA', 'SHOP', 'OFFICE', 'PG_HOSTEL', 'WAREHOUSE', 'OTHER'];
     }
@@ -32,7 +37,7 @@ service cloud.firestore {
     }
 
     function validTransactionType(value) {
-      return value in ['RENT_PAYMENT', 'MAINTENANCE_FEE', 'EB_BILL', 'WATER_BILL', 'ADVANCE_RECEIVED', 'ADVANCE_REFUND', 'PROPERTY_EXPENSE', 'OTHER'];
+      return value in ['RENT_PAYMENT', 'MAINTENANCE_FEE', 'EB_BILL', 'WATER_BILL', 'ADVANCE_RECEIVED', 'ADVANCE_REFUND', 'PROPERTY_EXPENSE', 'OTHER', 'WAIVER'];
     }
 
     function validTransactionCategory(value) {
@@ -41,6 +46,16 @@ service cloud.firestore {
 
     function validPaymentMethod(value) {
       return value in ['CASH', 'UPI', 'BANK_TRANSFER', 'CHEQUE', 'OTHER'];
+    }
+
+    // Validates YYYY-MM format for billing period
+    function validBillingPeriod(value) {
+      if !(value is string) { return false; }
+      if (!value.matches('^[0-9]{4}-[0-9]{2}$')) { return false; }
+      let parts = value.split('-');
+      let year = int(parts[0]);
+      let month = int(parts[1]);
+      return year >= 2020 && year <= 2100 && month >= 1 && month <= 12;
     }
 
     // -------------------------------------------------------- shape checks
@@ -100,10 +115,28 @@ service cloud.firestore {
         && validTransactionCategory(data.category)
         && data.amount is number && data.amount >= 0
         && validPaymentMethod(data.paymentMethod)
-        && data.billingPeriod is string
+        && validBillingPeriod(data.billingPeriod)
         && data.recordedAt is timestamp
         && data.createdBy is string
         && data.createdAt is timestamp;
+    }
+
+    function validMonthlyLedger(data) {
+      return data.keys().hasAll(['period', 'year', 'month', 'totalRentCollected', 'totalMaintenanceCollected', 'totalEbCollected', 'totalOtherIncome', 'totalExpensesIncurred', 'pendingDues', 'pendingTenantCount', 'propertyBreakdown', 'transactionCount', 'updatedAt'])
+        && data.period is string
+        && validBillingPeriod(data.period)
+        && data.year is int
+        && data.month is int
+        && data.month >= 1 && data.month <= 12
+        && data.totalRentCollected is number
+        && data.totalMaintenanceCollected is number
+        && data.totalEbCollected is number
+        && data.totalOtherIncome is number
+        && data.totalExpensesIncurred is number
+        && data.pendingDues is number
+        && data.pendingTenantCount is int
+        && data.transactionCount is int
+        && data.updatedAt is timestamp;
     }
 
     // ------------------------------------------------------------- user
@@ -165,20 +198,17 @@ service cloud.firestore {
       }
 
       // ------------------------------------------------ monthly ledgers
-      // The client mirrors the server aggregate optimistically, but period,
-      // year and month must stay consistent for the lifetime of the document.
+      // Written by Cloud Functions (admin SDK). Client can read/write optimistically.
+      // Period cannot change once written - it's the document ID.
       match /monthly_ledgers/{period} {
         allow read: if isOwner(uid);
-        allow create: if isOwner(uid)
+        allow create: if isOwner(uid) && validMonthlyLedger(request.resource.data)
+          && request.resource.data.period == period;
+        allow update: if (isOwner(uid) && validMonthlyLedger(request.resource.data)
           && request.resource.data.period == period
-          && request.resource.data.year is int
-          && request.resource.data.month is int
-          && request.resource.data.month >= 1 && request.resource.data.month <= 12;
-        allow update: if isOwner(uid)
-          && request.resource.data.period == period
-          && request.resource.data.period == resource.data.period
           && request.resource.data.year == resource.data.year
-          && request.resource.data.month == resource.data.month;
+          && request.resource.data.month == resource.data.month)
+          || (request.auth.token.admin == true);
         allow delete: if isOwner(uid);
       }
 

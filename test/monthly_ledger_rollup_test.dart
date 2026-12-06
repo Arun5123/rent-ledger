@@ -1,0 +1,353 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:rentledger/domain/models/enums.dart';
+import 'package:rentledger/domain/models/ledger_transaction.dart';
+import 'package:rentledger/domain/models/property.dart';
+import 'package:rentledger/domain/models/tenant.dart';
+import 'package:rentledger/domain/services/ledger_calculator.dart';
+
+void main() {
+  group('Monthly Ledger Rollup', () {
+    final now = DateTime(2026, 10, 15);
+
+    late Property property1;
+    late Property property2;
+    late LedgerTransaction rentPayment;
+    late LedgerTransaction maintenanceFee;
+    late LedgerTransaction ebBill;
+    late LedgerTransaction expense;
+    late LedgerTransaction waiver;
+    late LedgerTransaction advanceRefund;
+
+    setUpAll(() {
+      property1 = Property(
+        propertyId: 'prop-001',
+        propertyName: 'Flat 101',
+        address: '123 Main St',
+        city: 'Mumbai',
+        baseRent: 15000,
+        baseMaintenance: 1000,
+        createdAt: DateTime(2026, 1, 1),
+        updatedAt: DateTime(2026, 1, 1),
+      );
+
+      property2 = Property(
+        propertyId: 'prop-002',
+        propertyName: 'Flat 102',
+        address: '124 Main St',
+        city: 'Mumbai',
+        baseRent: 12000,
+        baseMaintenance: 800,
+        createdAt: DateTime(2026, 1, 1),
+        updatedAt: DateTime(2026, 1, 1),
+      );
+
+      rentPayment = LedgerTransaction(
+        transactionId: 'rent-001',
+        propertyId: 'prop-001',
+        ownerId: 'user-001',
+        tenantId: 'tenant-001',
+        type: TransactionType.RENT_PAYMENT,
+        category: TransactionCategory.INCOME,
+        amount: 15000,
+        billingPeriod: '2026-10',
+        recordedAt: DateTime(2026, 10, 5),
+        createdBy: 'user-001',
+        createdAt: DateTime(2026, 10, 5),
+      );
+
+      maintenanceFee = LedgerTransaction(
+        transactionId: 'maint-001',
+        propertyId: 'prop-001',
+        ownerId: 'user-001',
+        tenantId: 'tenant-001',
+        type: TransactionType.MAINTENANCE_FEE,
+        category: TransactionCategory.INCOME,
+        amount: 1000,
+        billingPeriod: '2026-10',
+        recordedAt: DateTime(2026, 10, 5),
+        createdBy: 'user-001',
+        createdAt: DateTime(2026, 10, 5),
+      );
+
+      ebBill = LedgerTransaction(
+        transactionId: 'eb-001',
+        propertyId: 'prop-001',
+        ownerId: 'user-001',
+        tenantId: 'tenant-001',
+        type: TransactionType.EB_BILL,
+        category: TransactionCategory.INCOME,
+        amount: 850,
+        billingPeriod: '2026-10',
+        recordedAt: DateTime(2026, 10, 5),
+        createdBy: 'user-001',
+        createdAt: DateTime(2026, 10, 5),
+      );
+
+      expense = LedgerTransaction(
+        transactionId: 'exp-001',
+        propertyId: 'prop-001',
+        ownerId: 'user-001',
+        type: TransactionType.PROPERTY_EXPENSE,
+        category: TransactionCategory.EXPENSE,
+        amount: 2500,
+        billingPeriod: '2026-10',
+        recordedAt: DateTime(2026, 10, 15),
+        createdBy: 'user-001',
+        createdAt: DateTime(2026, 10, 15),
+      );
+
+      waiver = LedgerTransaction(
+        transactionId: 'waiver-001',
+        propertyId: 'prop-001',
+        ownerId: 'user-001',
+        type: TransactionType.WAIVER,
+        category: TransactionCategory.INCOME,
+        amount: 500,
+        billingPeriod: '2026-10',
+        recordedAt: DateTime(2026, 10, 20),
+        createdBy: 'user-001',
+        createdAt: DateTime(2026, 10, 20),
+      );
+
+      advanceRefund = LedgerTransaction(
+        transactionId: 'refund-001',
+        propertyId: 'prop-001',
+        ownerId: 'user-001',
+        type: TransactionType.ADVANCE_REFUND,
+        category: TransactionCategory.EXPENSE,
+        amount: 5000,
+        billingPeriod: '2026-10',
+        recordedAt: DateTime(2026, 10, 20),
+        createdBy: 'user-001',
+        createdAt: DateTime(2026, 10, 20),
+      );
+    });
+
+    test('rollup calculates correct totals for single property', () {
+      final transactions = <LedgerTransaction>[rentPayment, maintenanceFee, ebBill, expense];
+      final properties = [property1];
+      final tenants = [
+        Tenant(
+          tenantId: 'tenant-001',
+          propertyId: 'prop-001',
+          ownerId: 'user-001',
+          name: 'Test Tenant',
+          phone: '9876543210',
+          leaseStartDate: DateTime(2026, 10, 1),
+          status: TenantStatus.ACTIVE,
+          createdAt: DateTime(2026, 10, 1),
+          updatedAt: DateTime(2026, 10, 1),
+        ),
+      ];
+
+      final ledger = LedgerCalculator.rollUp(
+        properties: properties,
+        tenants: tenants,
+        transactions: transactions,
+        month: now,
+      );
+
+      expect(ledger.period, '2026-10');
+      expect(ledger.year, 2026);
+      expect(ledger.month, 10);
+      expect(ledger.totalRentCollected, 15000.0);
+      expect(ledger.totalMaintenanceCollected, 1000.0);
+      expect(ledger.totalEbCollected, 850.0);
+      expect(ledger.totalExpensesIncurred, 2500.0);
+      expect(ledger.transactionCount, 4);
+    });
+
+    test('rollup handles multiple properties correctly', () {
+      final transaction2 = LedgerTransaction(
+        transactionId: 'rent-002',
+        propertyId: 'prop-002',
+        ownerId: 'user-001',
+        tenantId: 'tenant-002',
+        type: TransactionType.RENT_PAYMENT,
+        category: TransactionCategory.INCOME,
+        amount: 12000,
+        billingPeriod: '2026-10',
+        recordedAt: DateTime(2026, 10, 5),
+        createdBy: 'user-001',
+        createdAt: DateTime(2026, 10, 5),
+      );
+
+      final transactions = <LedgerTransaction>[rentPayment, maintenanceFee, ebBill, expense, transaction2];
+      final properties = [property1, property2];
+      final tenants = [
+        Tenant(
+          tenantId: 'tenant-001',
+          propertyId: 'prop-001',
+          ownerId: 'user-001',
+          name: 'Tenant 1',
+          phone: '9876543210',
+          leaseStartDate: DateTime(2026, 10, 1),
+          status: TenantStatus.ACTIVE,
+          createdAt: DateTime(2026, 10, 1),
+          updatedAt: DateTime(2026, 10, 1),
+        ),
+        Tenant(
+          tenantId: 'tenant-002',
+          propertyId: 'prop-002',
+          ownerId: 'user-001',
+          name: 'Tenant 2',
+          phone: '9876543211',
+          leaseStartDate: DateTime(2026, 10, 1),
+          status: TenantStatus.ACTIVE,
+          createdAt: DateTime(2026, 10, 1),
+          updatedAt: DateTime(2026, 10, 1),
+        ),
+      ];
+
+      final ledger = LedgerCalculator.rollUp(
+        properties: properties,
+        tenants: tenants,
+        transactions: transactions,
+        month: now,
+      );
+
+      expect(ledger.totalRentCollected, 27000.0); // 15000 + 12000
+      expect(ledger.propertyBreakdown.length, 2);
+      expect(ledger.propertyBreakdown['prop-001']!.rentCollected, 15000.0);
+      expect(ledger.propertyBreakdown['prop-002']!.rentCollected, 12000.0);
+    });
+
+    test('rollup counts waivers but not their amounts', () {
+      final transactions = <LedgerTransaction>[
+        rentPayment,
+        maintenanceFee,
+        ebBill,
+        expense,
+        waiver,
+      ];
+      final properties = [property1];
+      final tenants = [
+        Tenant(
+          tenantId: 'tenant-001',
+          propertyId: 'prop-001',
+          ownerId: 'user-001',
+          name: 'Test Tenant',
+          phone: '9876543210',
+          leaseStartDate: DateTime(2026, 10, 1),
+          status: TenantStatus.ACTIVE,
+          createdAt: DateTime(2026, 10, 1),
+          updatedAt: DateTime(2026, 10, 1),
+        ),
+      ];
+
+      final ledger = LedgerCalculator.rollUp(
+        properties: properties,
+        tenants: tenants,
+        transactions: transactions,
+        month: now,
+      );
+
+      // Waiver adds to count but not to amounts
+      expect(ledger.transactionCount, 5);
+      expect(ledger.totalRentCollected, 15000.0); // unchanged
+    });
+
+    test('rollup handles advance refund as expense', () {
+      final transactions = <LedgerTransaction>[
+        rentPayment,
+        maintenanceFee,
+        ebBill,
+        expense,
+        advanceRefund,
+      ];
+      final properties = [property1];
+      final tenants = [
+        Tenant(
+          tenantId: 'tenant-001',
+          propertyId: 'prop-001',
+          ownerId: 'user-001',
+          name: 'Test Tenant',
+          phone: '9876543210',
+          leaseStartDate: DateTime(2026, 10, 1),
+          status: TenantStatus.ACTIVE,
+          createdAt: DateTime(2026, 10, 1),
+          updatedAt: DateTime(2026, 10, 1),
+        ),
+      ];
+
+      final ledger = LedgerCalculator.rollUp(
+        properties: properties,
+        tenants: tenants,
+        transactions: transactions,
+        month: now,
+      );
+
+      expect(ledger.totalExpensesIncurred, 7500.0); // 2500 + 5000
+    });
+
+    test('rollup calculates pending dues from dashboard metrics', () {
+      // Tenant with no payments
+      final transactions = <LedgerTransaction>[];
+      final properties = [property1];
+      final tenants = [
+        Tenant(
+          tenantId: 'tenant-001',
+          propertyId: 'prop-001',
+          ownerId: 'user-001',
+          name: 'Test Tenant',
+          phone: '9876543210',
+          leaseStartDate: DateTime(2026, 10, 1),
+          status: TenantStatus.ACTIVE,
+          createdAt: DateTime(2026, 10, 1),
+          updatedAt: DateTime(2026, 10, 1),
+        ),
+      ];
+
+      final ledger = LedgerCalculator.rollUp(
+        properties: properties,
+        tenants: tenants,
+        transactions: transactions,
+        month: now,
+      );
+
+      expect(ledger.pendingDues, 16000.0); // 15000 + 1000 rent + maint
+      expect(ledger.pendingTenantCount, 1);
+    });
+
+    test('rollup handles other income types', () {
+      final otherIncome = LedgerTransaction(
+        transactionId: 'other-001',
+        propertyId: 'prop-001',
+        ownerId: 'user-001',
+        type: TransactionType.OTHER,
+        category: TransactionCategory.INCOME,
+        amount: 1500,
+        billingPeriod: '2026-10',
+        recordedAt: DateTime(2026, 10, 10),
+        createdBy: 'user-001',
+        createdAt: DateTime(2026, 10, 10),
+      );
+
+      final transactions = <LedgerTransaction>[rentPayment, otherIncome];
+      final properties = [property1];
+      final tenants = [
+        Tenant(
+          tenantId: 'tenant-001',
+          propertyId: 'prop-001',
+          ownerId: 'user-001',
+          name: 'Test Tenant',
+          phone: '9876543210',
+          leaseStartDate: DateTime(2026, 10, 1),
+          status: TenantStatus.ACTIVE,
+          createdAt: DateTime(2026, 10, 1),
+          updatedAt: DateTime(2026, 10, 1),
+        ),
+      ];
+
+      final ledger = LedgerCalculator.rollUp(
+        properties: properties,
+        tenants: tenants,
+        transactions: transactions,
+        month: now,
+      );
+
+      expect(ledger.totalRentCollected, 15000.0);
+      expect(ledger.totalOtherIncome, 1500.0);
+    });
+  });
+}
