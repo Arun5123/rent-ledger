@@ -102,6 +102,48 @@ void main() {
       expect(exportedJson['documents'], isA<List>());
       expect((exportedJson['documents'] as List).length, 2);
     });
+  test('fromJson tolerates missing optional fields (read-side migration)', () {
+    final legacy = {
+      'tenantId': 't1',
+      'propertyId': 'p1',
+      'ownerId': 'u1',
+      'name': 'Ravi',
+      'phone': '9999999999',
+      'advanceDepositAmount': 10000,
+      'status': 'ACTIVE',
+      'createdAt': '2026-01-01T00:00:00.000',
+      // rentOverride, maintenanceOverride, email, leaseEndDate, documents all absent
+    };
+
+    final parsed = Tenant.fromJson('t1', legacy);
+
+    expect(parsed.name, 'Ravi');
+    expect(parsed.email, isNull);
+    expect(parsed.rentOverride, isNull);
+    expect(parsed.maintenanceOverride, isNull);
+    expect(parsed.leaseEndDate, isNull);
+    expect(parsed.documents, isEmpty);
+    expect(parsed.advanceDepositAmount, 10000);
+    expect(parsed.status, TenantStatus.ACTIVE);
+
+  });
+
+  test('fromJson tolerates unknown enum name (read-side migration)', () {
+    final legacy = {
+      'tenantId': 't1',
+      'propertyId': 'p1',
+      'ownerId': 'u1',
+      'name': 'Ravi',
+      'phone': '9999999999',
+      'advanceDepositAmount': 10000,
+      'status': 'FUTURE_STATUS_THAT_DOES_NOT_EXIST',
+      'createdAt': '2026-01-01T00:00:00.000',
+    };
+
+    final parsed = Tenant.fromJson('t1', legacy);
+    expect(parsed.status, TenantStatus.ACTIVE);
+
+  });
   });
 }
 
