@@ -54,19 +54,19 @@ const db = admin.firestore();
  * - Retry support for transient failures
  */
 exports.monthlyLedgerRollup = functions.pubsub
-    .schedule('0 2 1 * *')
-    .timeZone('Asia/Kolkata')
-    .onRun(async (context) => {
+    .schedule("0 2 1 * *")
+    .timeZone("Asia/Kolkata")
+    .onRun(async () => {
     const now = new Date();
     const lastMonth = new Date(now.getFullYear(), now.getMonth() - 1, 1);
     const period = (0, ledger_rollup_1.formatPeriod)(lastMonth);
     // Create run log document for tracking
     const runId = `rollup_${Date.now()}`;
-    const runLogRef = db.collection('rollup_logs').doc(runId);
+    const runLogRef = db.collection("rollup_logs").doc(runId);
     await runLogRef.set({
         executionId: runId,
         period,
-        status: 'running',
+        status: "running",
         startedAt: admin.firestore.FieldValue.serverTimestamp(),
         totalUsers: 0,
         successful: 0,
@@ -80,12 +80,12 @@ exports.monthlyLedgerRollup = functions.pubsub
         // Find all owners who have properties (not all users)
         // This is more efficient and accurate
         const propertiesSnap = await db
-            .collectionGroup('properties')
-            .where('isArchived', '==', false)
-            .select('ownerId')
+            .collectionGroup("properties")
+            .where("isArchived", "==", false)
+            .select("ownerId")
             .get();
         const ownerIds = new Set();
-        propertiesSnap.forEach(doc => {
+        propertiesSnap.forEach((doc) => {
             const data = doc.data();
             if (data.ownerId)
                 ownerIds.add(data.ownerId);
@@ -94,7 +94,7 @@ exports.monthlyLedgerRollup = functions.pubsub
         const totalUsers = ownerArray.length;
         await runLogRef.update({
             totalUsers,
-            messages: admin.firestore.FieldValue.arrayUnion(`Found ${totalUsers} active owners with properties`)
+            messages: admin.firestore.FieldValue.arrayUnion(`Found ${totalUsers} active owners with properties`),
         });
         console.log(`[Rollup] Found ${totalUsers} active owners to process`);
         let successCount = 0;
@@ -111,25 +111,25 @@ exports.monthlyLedgerRollup = functions.pubsub
                     const userSnap = await db.doc(types_1.fsPaths.user(uid)).get();
                     if (!userSnap.exists) {
                         console.log(`[Rollup] Skipping ${uid}: user document not found`);
-                        return { uid, status: 'skipped', reason: 'user_not_found' };
+                        return { uid, status: "skipped", reason: "user_not_found" };
                     }
                     const ledger = await (0, ledger_rollup_1.rebuildMonthlyLedger)(db, uid, period);
                     console.log(`[Rollup] Rebuild successful for user ${uid}: ${ledger?.period}`);
-                    return { uid, status: 'success' };
+                    return { uid, status: "success" };
                 }
                 catch (error) {
                     console.error(`[Rollup] Rebuild failed for user ${uid}:`, error);
-                    return { uid, status: 'failed', error: String(error) };
+                    return { uid, status: "failed", error: String(error) };
                 }
             });
             const batchResults = await Promise.allSettled(batchPromises);
             for (const result of batchResults) {
-                if (result.status === 'fulfilled') {
+                if (result.status === "fulfilled") {
                     const r = result.value;
-                    if (r.status === 'success') {
+                    if (r.status === "success") {
                         successCount++;
                     }
-                    else if (r.status === 'skipped') {
+                    else if (r.status === "skipped") {
                         skippedCount++;
                     }
                     else {
@@ -147,51 +147,45 @@ exports.monthlyLedgerRollup = functions.pubsub
                 failed: failCount,
                 skipped: skippedCount,
                 failedUserIds: admin.firestore.FieldValue.arrayUnion(...failedUserIds),
-                messages: admin.firestore.FieldValue.arrayUnion(`Processed batch ${Math.floor(i / BATCH_SIZE) + 1}: ${successCount} success, ${failCount} failed, ${skippedCount} skipped`)
+                messages: admin.firestore.FieldValue.arrayUnion(`Processed batch ${Math.floor(i / BATCH_SIZE) + 1}: ${successCount} success, ${failCount} failed, ${skippedCount} skipped`),
             });
             // Small delay to avoid thundering herd
             if (i + BATCH_SIZE < ownerArray.length) {
-                await new Promise(resolve => setTimeout(resolve, 500));
+                await new Promise((resolve) => setTimeout(resolve, 500));
             }
         }
         // Mark run as complete
         await runLogRef.update({
-            status: 'complete',
+            status: "complete",
             completedAt: admin.firestore.FieldValue.serverTimestamp(),
             successful: successCount,
             failed: failCount,
             skipped: skippedCount,
             failedUserIds,
         });
-        console.log(`[Rollup] Complete: ${successCount} succeeded, ${failCount} failed, ${skippedCount} skipped`);
+        console.log(`[Rollup] Completed: ${successCount} success, ${failCount} failed, ${skippedCount} skipped`);
         return {
-            summary: {
-                period,
-                totalUsers,
-                successful: successCount,
-                failed: failCount,
-                skipped: skippedCount,
-                failedUserIds,
-                runId,
-            },
+            period,
+            successful: successCount,
+            failed: failCount,
+            skipped: skippedCount,
         };
     }
     catch (error) {
-        console.error(`[Rollup] Critical failure:`, error);
+        console.error(`[Rollup] Fatal error:`, error);
         await runLogRef.update({
-            status: 'failed',
+            status: "error",
+            errorMessage: String(error),
             completedAt: admin.firestore.FieldValue.serverTimestamp(),
-            failed: error instanceof Error ? error.message : String(error),
         });
         throw error;
     }
 });
 /**
  * Trigger: rebuild ledger when a transaction is created/updated/deleted.
- * This keeps the monthly ledger eventually consistent.
  */
 exports.onTransactionChange = functions.firestore
-    .document('users/{uid}/properties/{propertyId}/transactions/{transactionId}')
+    .document("users/{uid}/properties/{propertyId}/transactions/{transactionId}")
     .onWrite(async (change, context) => {
     const { uid, propertyId, transactionId } = context.params;
     const before = change.before.data();
@@ -225,7 +219,7 @@ exports.onTransactionChange = functions.firestore
     }
     // Queue rebuilds for each affected period
     for (const period of Array.from(periodsToRebuild)) {
-        await new Promise(resolve => setTimeout(resolve, 100));
+        await new Promise((resolve) => setTimeout(resolve, 100));
         try {
             await (0, ledger_rollup_1.rebuildMonthlyLedger)(db, ownerId, period);
             console.log(`Rebuilt ledger for ${ownerId}/${period} due to transaction ${transactionId}`);
@@ -241,14 +235,14 @@ exports.onTransactionChange = functions.firestore
  * This may change pending dues calculations.
  */
 exports.onTenantChange = functions.firestore
-    .document('users/{uid}/properties/{propertyId}/tenants/{tenantId}')
+    .document("users/{uid}/properties/{propertyId}/tenants/{tenantId}")
     .onWrite(async (change, context) => {
     const { uid } = context.params;
     const after = change.after.data();
     if (!after) {
         return null;
     }
-    if (after.status !== 'ACTIVE') {
+    if (after.status !== "ACTIVE") {
         return null;
     }
     const leaseStart = after.leaseStartDate?.toDate();
@@ -271,22 +265,22 @@ exports.onTenantChange = functions.firestore
  */
 exports.rebuildLedgerForPeriod = functions.https.onCall(async (data, context) => {
     if (!context.auth) {
-        throw new functions.https.HttpsError('unauthenticated', 'Must be authenticated to rebuild ledgers');
+        throw new functions.https.HttpsError("unauthenticated", "Must be authenticated to rebuild ledgers");
     }
     const { uid } = context.auth;
     const { period } = data;
-    if (!period || typeof period !== 'string') {
-        throw new functions.https.HttpsError('invalid-argument', 'Must provide a valid period string (YYYY-MM)');
+    if (!period || typeof period !== "string") {
+        throw new functions.https.HttpsError("invalid-argument", "Must provide a valid period string (YYYY-MM)");
     }
-    const parts = period.split('-');
+    const parts = period.split("-");
     if (parts.length !== 2) {
-        throw new functions.https.HttpsError('invalid-argument', 'Period must be in YYYY-MM format');
+        throw new functions.https.HttpsError("invalid-argument", "Period must be in YYYY-MM format");
     }
     const [yearStr, monthStr] = parts;
     const year = parseInt(yearStr, 10);
     const month = parseInt(monthStr, 10);
     if (isNaN(year) || isNaN(month) || month < 1 || month > 12) {
-        throw new functions.https.HttpsError('invalid-argument', 'Invalid year or month in period');
+        throw new functions.https.HttpsError("invalid-argument", "Invalid year or month in period");
     }
     try {
         const ledger = await (0, ledger_rollup_1.rebuildMonthlyLedger)(db, uid, period);
@@ -298,7 +292,7 @@ exports.rebuildLedgerForPeriod = functions.https.onCall(async (data, context) =>
     }
     catch (error) {
         console.error(`Manual rebuild failed for ${uid}/${period}:`, error);
-        throw new functions.https.HttpsError('internal', `Failed to rebuild ledger: ${error}`);
+        throw new functions.https.HttpsError("internal", `Failed to rebuild ledger: ${error}`);
     }
 });
 /**
@@ -306,12 +300,12 @@ exports.rebuildLedgerForPeriod = functions.https.onCall(async (data, context) =>
  */
 exports.rebuildLedgersBatch = functions.https.onCall(async (data, context) => {
     if (!context.auth) {
-        throw new functions.https.HttpsError('unauthenticated', 'Must be authenticated to rebuild ledgers');
+        throw new functions.https.HttpsError("unauthenticated", "Must be authenticated to rebuild ledgers");
     }
     const { uid } = context.auth;
     const { firstPeriod, lastPeriod } = data;
     if (!firstPeriod || !lastPeriod) {
-        throw new functions.https.HttpsError('invalid-argument', 'Must provide firstPeriod and lastPeriod');
+        throw new functions.https.HttpsError("invalid-argument", "Must provide firstPeriod and lastPeriod");
     }
     try {
         const results = await (0, ledger_rollup_1.rebuildLedgersInRange)(db, uid, firstPeriod, lastPeriod);
@@ -323,7 +317,7 @@ exports.rebuildLedgersBatch = functions.https.onCall(async (data, context) => {
     }
     catch (error) {
         console.error(`Batch rebuild failed for ${uid}:`, error);
-        throw new functions.https.HttpsError('internal', `Failed to batch rebuild: ${error}`);
+        throw new functions.https.HttpsError("internal", `Failed to batch rebuild: ${error}`);
     }
 });
 // Export the Firestore change handlers for testing

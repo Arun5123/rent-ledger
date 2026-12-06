@@ -61,6 +61,15 @@ export declare function calculatePendingDues(db: Firestore, uid: string, period:
     properties: Record<string, string>;
 }>;
 /**
+ * Handles scheduled rent reminder runs.
+ * Finds all users with properties and sends reminders based on their preference.
+ */
+export declare function handleRentReminders(): Promise<{
+    period: string;
+    usersProcessed: number;
+    notificationsSent: number;
+}>;
+/**
  * Scheduled function to send rent reminder notifications.
  * Runs on the 5th, 10th, 15th, or 30th of each month based on user preference.
  */

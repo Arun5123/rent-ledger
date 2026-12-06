@@ -1,4 +1,4 @@
-import { Firestore, Timestamp } from "firebase-admin/firestore";
+import { Firestore, Timestamp } from 'firebase-admin/firestore';
 import {
   LedgerTransactionData,
   PropertyData,
@@ -10,11 +10,11 @@ import {
   TenantStatus,
   isWaiver,
   fsPaths,
-} from "./types";
+} from './types';
 
 /** Helper to parse YYYY-MM string to year, month */
 export function parsePeriod(period: string): { year: number; month: number } {
-  const parts = period.split("-");
+  const parts = period.split('-');
   return {
     year: parseInt(parts[0], 10),
     month: parseInt(parts[1], 10),
@@ -24,7 +24,7 @@ export function parsePeriod(period: string): { year: number; month: number } {
 /** Helper to format year-month from date */
 export function formatPeriod(date: Date): string {
   const year = date.getFullYear();
-  const month = (date.getMonth() + 1).toString().padStart(2, "0");
+  const month = (date.getMonth() + 1).toString().padStart(2, '0');
   return `${year}-${month}`;
 }
 
@@ -57,7 +57,7 @@ export function calculatePendingDues(
   }
 
   const leaseStart = leaseStartDate.toDate();
-  const periodDate = targetPeriod.split("-").map((p) => parseInt(p, 10));
+  const periodDate = targetPeriod.split('-').map((p) => parseInt(p, 10));
   const periodEnd = new Date(periodDate[0], periodDate[1], 0); // Last day of month
 
   // Tenant's lease must have started
@@ -105,7 +105,7 @@ export async function rebuildMonthlyLedger(
   // Fetch all properties for this user
   const propertiesSnap = await db
     .collection(fsPaths.properties(uid))
-    .where("isArchived", "==", false)
+    .where('isArchived', '==', false)
     .get();
 
   const properties: Record<string, PropertyData> = {};
@@ -121,7 +121,7 @@ export async function rebuildMonthlyLedger(
     const txnCol = db.collection(fsPaths.transactions(uid, propId));
 
     // Query by billing period (YYYY-MM format)
-    const txnSnap = await txnCol.where("billingPeriod", "==", period).get();
+    const txnSnap = await txnCol.where('billingPeriod', '==', period).get();
 
     txnSnap.forEach((doc) => {
       transactions.push(doc.data() as LedgerTransactionData);
@@ -129,7 +129,7 @@ export async function rebuildMonthlyLedger(
 
     // Also include WAIVER transactions (they affect counts but not amounts)
     const waiverSnap = await txnCol
-      .where("type", "==", TransactionType.WAIVER)
+      .where('type', '==', TransactionType.WAIVER)
       .get();
 
     waiverSnap.forEach((doc) => {
@@ -193,26 +193,26 @@ export async function rebuildMonthlyLedger(
 
     // Update property breakdown
     switch (txn.type) {
-      case TransactionType.RENT_PAYMENT:
-        summary.rentCollected += amount;
-        totalRent += amount;
-        break;
-      case TransactionType.MAINTENANCE_FEE:
-        summary.maintenanceCollected += amount;
-        totalMaintenance += amount;
-        break;
-      case TransactionType.EB_BILL:
-        summary.ebCollected += amount;
-        totalEb += amount;
-        break;
-      default:
-        if (isIncome(txn.category)) {
-          summary.otherIncome += amount;
-          totalOtherIncome += amount;
-        } else {
-          summary.expenses += amount;
-          totalExpenses += amount;
-        }
+    case TransactionType.RENT_PAYMENT:
+      summary.rentCollected += amount;
+      totalRent += amount;
+      break;
+    case TransactionType.MAINTENANCE_FEE:
+      summary.maintenanceCollected += amount;
+      totalMaintenance += amount;
+      break;
+    case TransactionType.EB_BILL:
+      summary.ebCollected += amount;
+      totalEb += amount;
+      break;
+    default:
+      if (isIncome(txn.category)) {
+        summary.otherIncome += amount;
+        totalOtherIncome += amount;
+      } else {
+        summary.expenses += amount;
+        totalExpenses += amount;
+      }
     }
 
     propertyBreakdown[propId].transactionCount++;
@@ -273,10 +273,10 @@ export async function rebuildLedgersInRange(
   lastPeriod: string,
 ): Promise<string[]> {
   const [firstYear, firstMonth] = firstPeriod
-    .split("-")
+    .split('-')
     .map((p) => parseInt(p, 10));
   const [lastYear, lastMonth] = lastPeriod
-    .split("-")
+    .split('-')
     .map((p) => parseInt(p, 10));
 
   const results: string[] = [];
@@ -285,7 +285,7 @@ export async function rebuildLedgersInRange(
   let month = firstMonth;
 
   while (year < lastYear || (year === lastYear && month <= lastMonth)) {
-    const period = `${year}-${month.toString().padStart(2, "0")}`;
+    const period = `${year}-${month.toString().padStart(2, '0')}`;
     try {
       await rebuildMonthlyLedger(db, uid, period);
       results.push(period);

@@ -43,7 +43,7 @@ function calculatePendingDues(tenant, property, transactions, targetPeriod) {
         return { pendingDues: 0, isOverdue: false };
     }
     const leaseStart = leaseStartDate.toDate();
-    const periodDate = targetPeriod.split('-').map(p => parseInt(p, 10));
+    const periodDate = targetPeriod.split('-').map((p) => parseInt(p, 10));
     const periodEnd = new Date(periodDate[0], periodDate[1], 0); // Last day of month
     // Tenant's lease must have started
     if (leaseStart > periodEnd) {
@@ -59,9 +59,8 @@ function calculatePendingDues(tenant, property, transactions, targetPeriod) {
     const expectedRent = dailyRent * daysOccupied;
     // Calculate what's been collected
     const collected = transactions
-        .filter(t => t.tenantId === tenant.tenantId)
-        .filter(t => [types_1.TransactionType.RENT_PAYMENT, types_1.TransactionType.MAINTENANCE_FEE]
-        .includes(t.type))
+        .filter((t) => t.tenantId === tenant.tenantId)
+        .filter((t) => [types_1.TransactionType.RENT_PAYMENT, types_1.TransactionType.MAINTENANCE_FEE].includes(t.type))
         .reduce((sum, t) => sum + t.amount, 0);
     const pendingDues = Math.max(0, expectedRent - collected);
     return { pendingDues, isOverdue: pendingDues > 0.5 };
@@ -84,17 +83,15 @@ async function rebuildMonthlyLedger(db, uid, period) {
     for (const propId of Object.keys(properties)) {
         const txnCol = db.collection(types_1.fsPaths.transactions(uid, propId));
         // Query by billing period (YYYY-MM format)
-        const txnSnap = await txnCol
-            .where('billingPeriod', '==', period)
-            .get();
-        txnSnap.forEach(doc => {
+        const txnSnap = await txnCol.where('billingPeriod', '==', period).get();
+        txnSnap.forEach((doc) => {
             transactions.push(doc.data());
         });
         // Also include WAIVER transactions (they affect counts but not amounts)
         const waiverSnap = await txnCol
             .where('type', '==', types_1.TransactionType.WAIVER)
             .get();
-        waiverSnap.forEach(doc => {
+        waiverSnap.forEach((doc) => {
             transactions.push(doc.data());
         });
     }
@@ -103,7 +100,7 @@ async function rebuildMonthlyLedger(db, uid, period) {
     for (const propId of Object.keys(properties)) {
         const tenantCol = db.collection(`users/${uid}/properties/${propId}/tenants`);
         const tenantSnap = await tenantCol.get();
-        tenantSnap.forEach(doc => {
+        tenantSnap.forEach((doc) => {
             const data = doc.data();
             tenants[doc.id] = data;
         });
@@ -174,7 +171,7 @@ async function rebuildMonthlyLedger(db, uid, period) {
         const prop = properties[tenant.propertyId];
         if (!prop)
             continue;
-        const tenantTxns = transactions.filter(t => t.tenantId === tenant.tenantId);
+        const tenantTxns = transactions.filter((t) => t.tenantId === tenant.tenantId);
         const { pendingDues: due } = calculatePendingDues(tenant, prop, tenantTxns, period);
         if (due > 0.5) {
             pendingDues += due;
@@ -198,16 +195,17 @@ async function rebuildMonthlyLedger(db, uid, period) {
         updatedAt: firestore_1.Timestamp.now(),
     };
     // Write to Firestore
-    await db
-        .collection(types_1.fsPaths.monthlyLedgers(uid))
-        .doc(period)
-        .set(ledger);
+    await db.collection(types_1.fsPaths.monthlyLedgers(uid)).doc(period).set(ledger);
     return ledger;
 }
 /** Batch rollup for all months in a given date range */
 async function rebuildLedgersInRange(db, uid, firstPeriod, lastPeriod) {
-    const [firstYear, firstMonth] = firstPeriod.split('-').map(p => parseInt(p, 10));
-    const [lastYear, lastMonth] = lastPeriod.split('-').map(p => parseInt(p, 10));
+    const [firstYear, firstMonth] = firstPeriod
+        .split('-')
+        .map((p) => parseInt(p, 10));
+    const [lastYear, lastMonth] = lastPeriod
+        .split('-')
+        .map((p) => parseInt(p, 10));
     const results = [];
     let year = firstYear;
     let month = firstMonth;

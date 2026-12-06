@@ -1,35 +1,55 @@
-import { Firestore, Timestamp } from "firebase-admin/firestore";
+import { Timestamp } from 'firebase-admin/firestore';
 
 /** Transaction type enum - must match Dart enums.dart */
+// eslint-disable-next-line @typescript-eslint/no-unused-vars
 export enum TransactionType {
-  RENT_PAYMENT = "RENT_PAYMENT",
-  MAINTENANCE_FEE = "MAINTENANCE_FEE",
-  EB_BILL = "EB_BILL",
-  WATER_BILL = "WATER_BILL",
-  ADVANCE_RECEIVED = "ADVANCE_RECEIVED",
-  ADVANCE_REFUND = "ADVANCE_REFUND",
-  PROPERTY_EXPENSE = "PROPERTY_EXPENSE",
-  OTHER = "OTHER",
-  WAIVER = "WAIVER",
+  // eslint-disable-next-line no-unused-vars
+  RENT_PAYMENT = 'RENT_PAYMENT',
+  // eslint-disable-next-line no-unused-vars
+  MAINTENANCE_FEE = 'MAINTENANCE_FEE',
+  // eslint-disable-next-line no-unused-vars
+  EB_BILL = 'EB_BILL',
+  // eslint-disable-next-line no-unused-vars
+  WATER_BILL = 'WATER_BILL',
+  // eslint-disable-next-line no-unused-vars
+  ADVANCE_RECEIVED = 'ADVANCE_RECEIVED',
+  // eslint-disable-next-line no-unused-vars
+  ADVANCE_REFUND = 'ADVANCE_REFUND',
+  // eslint-disable-next-line no-unused-vars
+  PROPERTY_EXPENSE = 'PROPERTY_EXPENSE',
+  // eslint-disable-next-line no-unused-vars
+  OTHER = 'OTHER',
+  // eslint-disable-next-line no-unused-vars
+  WAIVER = 'WAIVER',
 }
 
 /** Category for transactions */
+// eslint-disable-next-line @typescript-eslint/no-unused-vars
 export enum TransactionCategory {
-  INCOME = "INCOME",
-  EXPENSE = "EXPENSE",
+  // eslint-disable-next-line no-unused-vars
+  INCOME = 'INCOME',
+  // eslint-disable-next-line no-unused-vars
+  EXPENSE = 'EXPENSE',
 }
 
 /** Tenant status enum */
+// eslint-disable-next-line @typescript-eslint/no-unused-vars
 export enum TenantStatus {
-  ACTIVE = "ACTIVE",
-  EXITED = "EXITED",
+  // eslint-disable-next-line no-unused-vars
+  ACTIVE = 'ACTIVE',
+  // eslint-disable-next-line no-unused-vars
+  EXITED = 'EXITED',
 }
 
 /** Property status enum */
+// eslint-disable-next-line @typescript-eslint/no-unused-vars
 export enum PropertyStatus {
-  VACANT = "VACANT",
-  OCCUPIED = "OCCUPIED",
-  UNDER_MAINTENANCE = "UNDER_MAINTENANCE",
+  // eslint-disable-next-line no-unused-vars
+  VACANT = 'VACANT',
+  // eslint-disable-next-line no-unused-vars
+  OCCUPIED = 'OCCUPIED',
+  // eslint-disable-next-line no-unused-vars
+  UNDER_MAINTENANCE = 'UNDER_MAINTENANCE',
 }
 
 /** Helper function to check if a transaction type is a waiver */
@@ -89,6 +109,14 @@ export interface TenantData {
   exitDetails?: unknown;
   createdAt: Timestamp;
   updatedAt: Timestamp;
+}
+
+/** Device token document structure */
+export interface DeviceTokenData {
+  token: string;
+  platform: 'android' | 'ios';
+  createdAt: Timestamp;
+  lastUsedAt?: Timestamp;
 }
 
 /** Property Ledger Summary - stored in breakdowns */

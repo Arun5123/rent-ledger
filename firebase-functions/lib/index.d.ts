@@ -1,6 +1,6 @@
-import * as functions from 'firebase-functions';
-import { rebuildMonthlyLedger, rebuildLedgersInRange, formatPeriod } from './ledger_rollup';
-import { sendFcmToToken, calculatePendingDues } from './fcm_notifications';
+import * as functions from "firebase-functions";
+import { rebuildMonthlyLedger, rebuildLedgersInRange, formatPeriod } from "./ledger_rollup";
+import { sendFcmToToken, calculatePendingDues } from "./fcm_notifications";
 /**
  * Scheduled function to run on the 1st of every month at 02:00 UTC
  * to rebuild the previous month's ledger.
@@ -16,7 +16,6 @@ import { sendFcmToToken, calculatePendingDues } from './fcm_notifications';
 export declare const monthlyLedgerRollup: functions.CloudFunction<unknown>;
 /**
  * Trigger: rebuild ledger when a transaction is created/updated/deleted.
- * This keeps the monthly ledger eventually consistent.
  */
 export declare const onTransactionChange: functions.CloudFunction<functions.Change<functions.firestore.DocumentSnapshot>>;
 /**

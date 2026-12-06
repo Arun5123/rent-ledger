@@ -37,6 +37,7 @@ exports.testExports = exports.sendFcmRentReminder = exports.fcmCleanupTokens = e
 exports.sendFcmToToken = sendFcmToToken;
 exports.sendFcmBatch = sendFcmBatch;
 exports.calculatePendingDues = calculatePendingDues;
+exports.handleRentReminders = handleRentReminders;
 const firestore_1 = require("firebase-admin/firestore");
 const admin = __importStar(require("firebase-admin"));
 const functions = __importStar(require("firebase-functions"));
@@ -74,7 +75,7 @@ const FCM_CONFIG = {
 async function sendFcmToToken(db, uid, token, message) {
     try {
         const response = await admin.messaging().send({
-            token: token,
+            token,
             notification: message.notification,
             data: message.data,
             android: FCM_CONFIG.ANDROID,
@@ -106,7 +107,7 @@ async function sendFcmBatch(db, uid, tokens, message) {
     let failed = 0;
     for (const token of tokens) {
         try {
-            const result = await admin.messaging().send({
+            const response = await admin.messaging().send({
                 token,
                 notification: message.notification,
                 data: message.data,
@@ -123,10 +124,11 @@ async function sendFcmBatch(db, uid, tokens, message) {
                 await deviceSnap.docs[0].ref.update({ lastUsedAt: firestore_1.Timestamp.now() });
             }
             sent++;
+            console.log(`FCM sent: ${response}`);
         }
         catch (error) {
             failed++;
-            errors.push(`${token}: ${error.message || String(error)}`);
+            errors.push(`${token}: ${error instanceof Error ? error.message : String(error)}`);
         }
     }
     return { sent, failed, errors };
@@ -162,101 +164,115 @@ async function calculatePendingDues(db, uid, period) {
             if (leaseStart > periodEnd)
                 continue;
             // Calculate expected rent
-            const property = propertiesSnap.docs.find((d) => d.data().propertyId === propId);
+            const propertySnap = await db
+                .doc(types_1.fsPaths.property(uid, propId))
+                .get();
+            const property = propertySnap.data();
             if (!property)
                 continue;
-            const propData = property.data();
-            const monthlyRent = (tenant.rentOverride ?? propData.baseRent) +
-                (tenant.maintenanceOverride ?? propData.baseMaintenance);
-            // Check what's been collected this period
-            const txnSnap = await db
+            const baseRent = tenant.rentOverride ?? property.baseRent;
+            const baseMaintenance = tenant.maintenanceOverride ?? property.baseMaintenance;
+            const expected = baseRent + baseMaintenance;
+            // Query transactions for this tenant in this period
+            const transactionsSnap = await db
                 .collection(types_1.fsPaths.transactions(uid, propId))
                 .where('tenantId', '==', tenant.tenantId)
                 .where('billingPeriod', '==', period)
-                .where('type', 'in', [types_1.TransactionType.RENT_PAYMENT, types_1.TransactionType.MAINTENANCE_FEE])
                 .get();
-            const collected = txnSnap.docs.reduce((sum, doc) => sum + doc.data().amount, 0);
-            const due = Math.max(0, monthlyRent - collected);
-            if (due > 0.5) {
+            let collected = 0;
+            transactionsSnap.forEach((doc) => {
+                const txn = doc.data();
+                if (txn.type === types_1.TransactionType.RENT_PAYMENT ||
+                    txn.type === types_1.TransactionType.MAINTENANCE_FEE) {
+                    collected += txn.amount;
+                }
+            });
+            const pending = Math.max(0, expected - collected);
+            if (pending > 0.5) {
                 tenantIds.push(tenant.tenantId);
                 tenantNames.push(tenant.name);
-                totalDue += due;
+                totalDue += pending;
             }
         }
     }
     return { tenantIds, tenantNames, totalDue, properties };
 }
 /**
- * Handler for scheduled rent reminders.
+ * Sends rent reminders for a specific user.
+ */
+async function sendRemindersForUser(db, uid, period) {
+    const pending = await calculatePendingDues(db, uid, period);
+    if (pending.tenantIds.length === 0) {
+        return { notificationsSent: 0 };
+    }
+    const devicesSnap = await db.collection(`users/${uid}/devices`).get();
+    if (devicesSnap.empty) {
+        return { notificationsSent: 0 };
+    }
+    let notificationsSent = 0;
+    const tokens = devicesSnap.docs.map((d) => d.data().token);
+    for (let i = 0; i < pending.tenantIds.length; i++) {
+        const tenantId = pending.tenantIds[i];
+        const tenantName = pending.tenantNames[i];
+        const message = {
+            notification: {
+                title: 'Rent due reminder',
+                body: `Rent due for ${tenantName}. Tap to review payment options.`,
+            },
+            data: {
+                click_action: 'OPEN_TENANT_DETAILS',
+                tenant_id: tenantId,
+                rental_period: period,
+                tenant_count: pending.tenantIds.length.toString(),
+                total_due: pending.totalDue.toFixed(2),
+            },
+        };
+        for (const token of tokens) {
+            const sent = await sendFcmToToken(db, uid, token, message);
+            if (sent)
+                notificationsSent++;
+        }
+    }
+    return { notificationsSent };
+}
+/**
+ * Handles scheduled rent reminder runs.
+ * Finds all users with properties and sends reminders based on their preference.
  */
 async function handleRentReminders() {
     const db = admin.firestore();
     const now = new Date();
-    const period = `${now.getFullYear()}-${(now.getMonth() + 1).toString().padStart(2, '0')}`;
     const reminderDay = now.getDate();
-    console.log(`Sending rent reminders for day ${reminderDay}, period ${period}`);
-    // Find all users who have enabled notifications with this reminder day
-    const usersSnap = await db.collection('users').get();
+    const period = `${now.getFullYear()}-${(now.getMonth() + 1).toString().padStart(2, '0')}`;
+    console.log(`[FCM] Running rent reminders for day ${reminderDay}, period ${period}`);
+    // Find all users who have active properties
+    const propertiesSnap = await db
+        .collectionGroup('properties')
+        .where('isArchived', '==', false)
+        .select('ownerId')
+        .get();
+    const userIds = new Set();
+    propertiesSnap.forEach((doc) => {
+        const data = doc.data();
+        if (data.ownerId)
+            userIds.add(data.ownerId);
+    });
     let totalNotifications = 0;
-    for (const userDoc of usersSnap.docs) {
-        const uid = userDoc.id;
-        const userData = userDoc.data();
-        if (!userData.notificationsEnabled)
+    for (const uid of userIds) {
+        const userSnap = await db.collection('users').doc(uid).get();
+        const userData = userSnap.data();
+        if (!userData?.notificationsEnabled)
             continue;
-        try {
-            const dues = await calculatePendingDues(db, uid, period);
-            if (dues.tenantIds.length === 0) {
-                console.log(`No pending dues for user ${uid}`);
-                continue;
-            }
-            // Get user's notification preferences for this day
-            const profileSnap = await db.collection('users').doc(uid).get();
-            const profile = profileSnap.data();
-            if (profile?.rentReminderDay !== reminderDay)
-                continue;
-            // Get device tokens
-            const devicesSnap = await db
-                .collection(`users/${uid}/devices`)
-                .get();
-            if (devicesSnap.empty) {
-                console.log(`No device tokens for user ${uid}`);
-                continue;
-            }
-            // Send notification to each device
-            for (const deviceDoc of devicesSnap.docs) {
-                const device = deviceDoc.data();
-                const total = dues.tenantIds.length;
-                const names = dues.tenantNames.slice(0, 2).join(', ');
-                const more = total > 2 ? ` and ${total - 2} more` : '';
-                const message = {
-                    notification: {
-                        title: 'Rent due reminder',
-                        body: `${total} pending due${total === 1 ? '' : 's'} totaling ₹${dues.totalDue.toFixed(0)}${more} (${names}${more}). Tap to review.`,
-                    },
-                    data: {
-                        click_action: 'OPEN_DASHBOARD',
-                        rental_period: period,
-                        tenant_count: total.toString(),
-                        total_due: dues.totalDue.toFixed(2),
-                    },
-                };
-                const sent = await sendFcmToToken(db, uid, device.token, message);
-                if (sent)
-                    totalNotifications++;
-            }
-            console.log(`Sent ${dues.tenantIds.length} notifications to user ${uid}`);
-        }
-        catch (error) {
-            console.error(`Failed to send reminders for user ${uid}:`, error);
+        if (reminderDay === userData.rentReminderDay) {
+            console.log(`[FCM] Sending rent reminders for user ${uid}`);
+            const result = await sendRemindersForUser(db, uid, period);
+            totalNotifications += result.notificationsSent;
         }
     }
-    console.log(`Rent reminder complete: ${totalNotifications} notifications sent`);
     return {
-        summary: {
-            period,
-            reminderDay,
-            notificationsSent: totalNotifications,
-        },
+        period,
+        usersProcessed: userIds.size,
+        notificationsSent: totalNotifications,
     };
 }
 /**
@@ -283,16 +299,17 @@ exports.fcmCleanupTokens = functions.pubsub
     let totalCleaned = 0;
     for (const userDoc of usersSnap.docs) {
         const uid = userDoc.id;
-        const devicesSnap = await db
-            .collection(`users/${uid}/devices`)
-            .get();
+        const devicesSnap = await db.collection(`users/${uid}/devices`).get();
         for (const deviceDoc of devicesSnap.docs) {
             const device = deviceDoc.data();
             if (device.lastUsedAt) {
                 const lastUsed = device.lastUsedAt.toDate();
                 const thirtyDaysAgo = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000);
                 if (lastUsed < thirtyDaysAgo) {
-                    await db.collection(`users/${uid}/devices`).doc(deviceDoc.id).delete();
+                    await db
+                        .collection(`users/${uid}/devices`)
+                        .doc(deviceDoc.id)
+                        .delete();
                     totalCleaned++;
                     console.log(`Removed expired token for user ${uid}`);
                 }
@@ -331,9 +348,7 @@ exports.sendFcmRentReminder = functions.https.onCall(async (data, context) => {
         if (!userData.notificationsEnabled) {
             return { success: false, reason: 'Notifications disabled' };
         }
-        const devicesSnap = await db
-            .collection(`users/${uid}/devices`)
-            .get();
+        const devicesSnap = await db.collection(`users/${uid}/devices`).get();
         if (devicesSnap.empty) {
             return { success: false, reason: 'No devices registered' };
         }
@@ -373,7 +388,7 @@ exports.sendFcmRentReminder = functions.https.onCall(async (data, context) => {
         return { success: true, notificationsSent: sentCount };
     }
     catch (error) {
-        console.error(`Failed to send immediate reminder:`, error);
+        console.error('Failed to send immediate reminder:', error);
         throw new functions.https.HttpsError('internal', `Failed to send notification: ${error instanceof Error ? error.message : String(error)}`);
     }
 });

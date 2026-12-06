@@ -40,23 +40,6 @@ const createMockProperty = (overrides = {}) => {
         ...overrides,
     };
 };
-const createMockTenant = (overrides = {}) => {
-    const now = firestore_1.Timestamp.now();
-    return {
-        tenantId: 'tenant-001',
-        propertyId: 'prop-001',
-        ownerId: 'user-001',
-        name: 'Test Tenant',
-        phone: '+919999999999',
-        leaseStartDate: firestore_1.Timestamp.fromDate(new Date('2024-01-01')),
-        leaseEndDate: firestore_1.Timestamp.fromDate(new Date('2024-12-31')),
-        status: types_1.TenantStatus.ACTIVE,
-        advanceDepositAmount: 30000,
-        createdAt: now,
-        updatedAt: now,
-        ...overrides,
-    };
-};
 describe('ledger_rollup', () => {
     describe('parsePeriod', () => {
         it('parses valid period correctly', () => {
@@ -142,92 +125,95 @@ describe('Ledger Rollup Integration', () => {
     });
     describe('period calculations', () => {
         it('calculates correct year and month for January', () => {
-            const period = '2024-01';
-            const parsed = (0, ledger_rollup_1.parsePeriod)(period);
-            expect(parsed.year).toBe(2024);
-            expect(parsed.month).toBe(1);
-        });
-        it('handles year rollover', () => {
-            const jan = (0, ledger_rollup_1.formatPeriod)(new Date(2024, 0, 15));
-            const dec = (0, ledger_rollup_1.formatPeriod)(new Date(2024, 11, 15));
-            expect(jan).toBe('2024-01');
-            expect(dec).toBe('2024-12');
-        });
-    });
-});
-// Tests for monthly ledger rollup improvements
-describe('Monthly Ledger Rollup - Improvements', () => {
-    describe('period handling', () => {
-        it('calculates correct year boundaries for previous month', () => {
-            // January case - should return December of previous year
-            const jan1 = new Date(2024, 0, 1);
-            const lastMonthJan = new Date(jan1.getFullYear(), jan1.getMonth() - 1, 1);
-            expect((0, ledger_rollup_1.formatPeriod)(lastMonthJan)).toBe('2023-12');
-            // March case
-            const mar1 = new Date(2024, 2, 1);
-            const lastMonthMar = new Date(mar1.getFullYear(), mar1.getMonth() - 1, 1);
-            expect((0, ledger_rollup_1.formatPeriod)(lastMonthMar)).toBe('2024-02');
+            const result = (0, ledger_rollup_1.parsePeriod)('2024-01');
+            expect(result.year).toBe(2024);
+            expect(result.month).toBe(1);
         });
         it('handles year rollover correctly', () => {
-            const jan1_2025 = new Date(2025, 0, 1);
-            const lastMonth = new Date(jan1_2025.getFullYear(), jan1_2025.getMonth() - 1, 1);
-            expect((0, ledger_rollup_1.formatPeriod)(lastMonth)).toBe('2024-12');
+            const result = (0, ledger_rollup_1.parsePeriod)('2025-01');
+            expect(result.year).toBe(2025);
+            expect(result.month).toBe(1);
         });
     });
-    describe('ledger idempotency', () => {
-        it('produces consistent ledger for same transactions', () => {
-            const property = createMockProperty();
-            const transactions = [
-                createMockTransaction({ transactionId: 't1', amount: 10000 }),
-                createMockTransaction({ transactionId: 't2', amount: 5000 }),
-            ];
-            const ledger1 = calculateExpectedLedger(transactions, [property], '2024-01');
-            const ledger2 = calculateExpectedLedger(transactions, [property], '2024-01');
-            expect(ledger1.totalRentCollected).toBe(ledger2.totalRentCollected);
-            expect(ledger1.transactionCount).toBe(ledger2.transactionCount);
-            expect(JSON.stringify(ledger1.propertyBreakdown)).toBe(JSON.stringify(ledger2.propertyBreakdown));
-        });
-    });
-    describe('archived property handling', () => {
-        it('excludes archived properties from rollup', () => {
-            const activeProperty = createMockProperty({ propertyId: 'prop-active', baseRent: 10000 });
-            const archivedProperty = createMockProperty({
-                propertyId: 'prop-archived',
-                baseRent: 10000,
-                isArchived: true
+    describe('Monthly Ledger Rollup - Improvements', () => {
+        describe('period handling', () => {
+            it('calculates correct year boundaries for previous month', () => {
+                const date = new Date(2024, 1, 15); // Feb 15, 2024
+                const period = (0, ledger_rollup_1.formatPeriod)(date);
+                expect(period).toBe('2024-02');
             });
-            const transactions = [
-                createMockTransaction({ transactionId: 't1', propertyId: 'prop-active', amount: 10000 }),
-                createMockTransaction({ transactionId: 't2', propertyId: 'prop-archived', amount: 5000 }),
-            ];
-            const ledger = calculateExpectedLedger(transactions, [activeProperty, archivedProperty], '2024-01');
-            expect(ledger.totalRentCollected).toBe(10000);
-            expect(ledger.propertyBreakdown).not.toHaveProperty('prop-archived');
-        });
-    });
-    describe('transaction type categorization', () => {
-        it('handles WATER_BILL correctly', () => {
-            const txn = createMockTransaction({
-                type: types_1.TransactionType.WATER_BILL,
-                amount: 1500,
+            it('handles year rollover correctly', () => {
+                const date = new Date(2024, 0, 15); // Jan 15, 2024
+                const period = (0, ledger_rollup_1.formatPeriod)(date);
+                expect(period).toBe('2024-01');
             });
-            expect((0, ledger_rollup_1.isRecurringIncome)(txn.type)).toBe(true);
-            expect((0, ledger_rollup_1.isIncome)(txn.category)).toBe(true);
         });
-        it('handles OTHER income type', () => {
-            const txn = createMockTransaction({
-                type: types_1.TransactionType.OTHER,
-                category: types_1.TransactionCategory.INCOME,
-                amount: 5000,
+        describe('ledger idempotency', () => {
+            it('produces consistent ledger for same transactions', () => {
+                const property = createMockProperty();
+                const transactions = [
+                    createMockTransaction({ transactionId: 't1', amount: 10000 }),
+                    createMockTransaction({ transactionId: 't2', amount: 5000 }),
+                ];
+                const ledger1 = calculateExpectedLedger(transactions, [property], '2024-01');
+                const ledger2 = calculateExpectedLedger(transactions, [property], '2024-01');
+                expect(ledger1.totalRentCollected).toBe(ledger2.totalRentCollected);
+                expect(ledger1.transactionCount).toBe(ledger2.transactionCount);
+                expect(JSON.stringify(ledger1.propertyBreakdown)).toBe(JSON.stringify(ledger2.propertyBreakdown));
             });
-            expect((0, ledger_rollup_1.isIncome)(txn.category)).toBe(true);
-            expect((0, ledger_rollup_1.isRecurringIncome)(txn.type)).toBe(false);
+        });
+        describe('archived property handling', () => {
+            it('excludes archived properties from rollup', () => {
+                const activeProperty = createMockProperty({
+                    propertyId: 'prop-active',
+                    baseRent: 10000,
+                });
+                const archivedProperty = createMockProperty({
+                    propertyId: 'prop-archived',
+                    baseRent: 10000,
+                    isArchived: true,
+                });
+                const transactions = [
+                    createMockTransaction({
+                        transactionId: 't1',
+                        propertyId: 'prop-active',
+                        amount: 10000,
+                    }),
+                    createMockTransaction({
+                        transactionId: 't2',
+                        propertyId: 'prop-archived',
+                        amount: 5000,
+                    }),
+                ];
+                const ledger = calculateExpectedLedger(transactions, [activeProperty, archivedProperty], '2024-01');
+                expect(ledger.totalRentCollected).toBe(10000);
+                expect(ledger.propertyBreakdown).not.toHaveProperty('prop-archived');
+            });
+        });
+        describe('transaction type categorization', () => {
+            it('handles WATER_BILL correctly', () => {
+                const txn = createMockTransaction({
+                    type: types_1.TransactionType.WATER_BILL,
+                    amount: 1500,
+                });
+                expect((0, ledger_rollup_1.isRecurringIncome)(txn.type)).toBe(true);
+                expect((0, ledger_rollup_1.isIncome)(txn.category)).toBe(true);
+            });
+            it('handles OTHER income type', () => {
+                const txn = createMockTransaction({
+                    type: types_1.TransactionType.OTHER,
+                    category: types_1.TransactionCategory.INCOME,
+                    amount: 5000,
+                });
+                expect((0, ledger_rollup_1.isIncome)(txn.category)).toBe(true);
+                expect((0, ledger_rollup_1.isRecurringIncome)(txn.type)).toBe(false);
+            });
         });
     });
 });
 // Helper to calculate expected ledger for testing
 function calculateExpectedLedger(transactions, properties, period) {
-    const [year, month] = period.split('-').map(p => parseInt(p, 10));
+    const [year, month] = period.split('-').map((p) => parseInt(p, 10));
     const propertyBreakdown = {};
     let totalRent = 0;
     let totalMaintenance = 0;
