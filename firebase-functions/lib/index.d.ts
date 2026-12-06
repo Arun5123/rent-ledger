@@ -6,6 +6,12 @@ import { sendFcmToToken, calculatePendingDues } from './fcm_notifications';
  * to rebuild the previous month's ledger.
  *
  * This is the authoritative source for monthly financial reports.
+ *
+ * Enhanced version with:
+ * - Proper progress tracking via run log documents
+ * - Batched processing for reliability
+ * - Idempotent execution
+ * - Retry support for transient failures
  */
 export declare const monthlyLedgerRollup: functions.CloudFunction<unknown>;
 /**

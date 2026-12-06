@@ -1,0 +1,35 @@
+import * as functions from 'firebase-functions';
+import { rebuildMonthlyLedger, rebuildLedgersInRange, formatPeriod } from './ledger_rollup';
+import { sendFcmToToken, calculatePendingDues } from './fcm_notifications';
+/**
+ * Scheduled function to run on the 1st of every month at 02:00 UTC
+ * to rebuild the previous month's ledger.
+ *
+ * This is the authoritative source for monthly financial reports.
+ */
+export declare const monthlyLedgerRollup: functions.CloudFunction<unknown>;
+/**
+ * Trigger: rebuild ledger when a transaction is created/updated/deleted.
+ * This keeps the monthly ledger eventually consistent.
+ */
+export declare const onTransactionChange: functions.CloudFunction<functions.Change<functions.firestore.DocumentSnapshot>>;
+/**
+ * Trigger: rebuild ledger when a tenant is added/updated.
+ * This may change pending dues calculations.
+ */
+export declare const onTenantChange: functions.CloudFunction<functions.Change<functions.firestore.DocumentSnapshot>>;
+/**
+ * Manual callable function for admins to rebuild a specific period.
+ */
+export declare const rebuildLedgerForPeriod: functions.HttpsFunction & functions.Runnable<any>;
+/**
+ * Callable function to rebuild ledgers for a date range.
+ */
+export declare const rebuildLedgersBatch: functions.HttpsFunction & functions.Runnable<any>;
+export declare const testExports: {
+    rebuildMonthlyLedger: typeof rebuildMonthlyLedger;
+    rebuildLedgersInRange: typeof rebuildLedgersInRange;
+    formatPeriod: typeof formatPeriod;
+    sendFcmToToken: typeof sendFcmToToken;
+    calculatePendingDues: typeof calculatePendingDues;
+};

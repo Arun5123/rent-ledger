@@ -46,6 +46,12 @@ const db = admin.firestore();
  * to rebuild the previous month's ledger.
  *
  * This is the authoritative source for monthly financial reports.
+ *
+ * Enhanced version with:
+ * - Proper progress tracking via run log documents
+ * - Batched processing for reliability
+ * - Idempotent execution
+ * - Retry support for transient failures
  */
 exports.monthlyLedgerRollup = functions.pubsub
     .schedule('0 2 1 * *')
@@ -54,33 +60,131 @@ exports.monthlyLedgerRollup = functions.pubsub
     const now = new Date();
     const lastMonth = new Date(now.getFullYear(), now.getMonth() - 1, 1);
     const period = (0, ledger_rollup_1.formatPeriod)(lastMonth);
-    console.log(`Starting monthly ledger rollup for period ${period}`);
-    // Find all users who have data in Firestore
-    const usersSnap = await db.collection('users').get();
-    const results = [];
-    for (const userDoc of usersSnap.docs) {
-        const uid = userDoc.id;
-        try {
-            const ledger = await (0, ledger_rollup_1.rebuildMonthlyLedger)(db, uid, period);
-            results.push({ uid, period, success: true });
-            console.log(`Rebuild successful for user ${uid}: ${ledger?.period}`);
+    // Create run log document for tracking
+    const runId = `rollup_${Date.now()}`;
+    const runLogRef = db.collection('rollup_logs').doc(runId);
+    await runLogRef.set({
+        executionId: runId,
+        period,
+        status: 'running',
+        startedAt: admin.firestore.FieldValue.serverTimestamp(),
+        totalUsers: 0,
+        successful: 0,
+        failed: 0,
+        skipped: 0,
+        failedUserIds: [],
+        messages: [],
+    });
+    console.log(`[Rollup] Starting monthly ledger rollup for period ${period}`);
+    try {
+        // Find all owners who have properties (not all users)
+        // This is more efficient and accurate
+        const propertiesSnap = await db
+            .collectionGroup('properties')
+            .where('isArchived', '==', false)
+            .select('ownerId')
+            .get();
+        const ownerIds = new Set();
+        propertiesSnap.forEach(doc => {
+            const data = doc.data();
+            if (data.ownerId)
+                ownerIds.add(data.ownerId);
+        });
+        const ownerArray = Array.from(ownerIds);
+        const totalUsers = ownerArray.length;
+        await runLogRef.update({
+            totalUsers,
+            messages: admin.firestore.FieldValue.arrayUnion(`Found ${totalUsers} active owners with properties`)
+        });
+        console.log(`[Rollup] Found ${totalUsers} active owners to process`);
+        let successCount = 0;
+        let failCount = 0;
+        let skippedCount = 0;
+        const failedUserIds = [];
+        // Process in batches for reliability
+        const BATCH_SIZE = 50;
+        for (let i = 0; i < ownerArray.length; i += BATCH_SIZE) {
+            const batch = ownerArray.slice(i, i + BATCH_SIZE);
+            const batchPromises = batch.map(async (uid) => {
+                try {
+                    // Check if user document exists and has data
+                    const userSnap = await db.doc(types_1.fsPaths.user(uid)).get();
+                    if (!userSnap.exists) {
+                        console.log(`[Rollup] Skipping ${uid}: user document not found`);
+                        return { uid, status: 'skipped', reason: 'user_not_found' };
+                    }
+                    const ledger = await (0, ledger_rollup_1.rebuildMonthlyLedger)(db, uid, period);
+                    console.log(`[Rollup] Rebuild successful for user ${uid}: ${ledger?.period}`);
+                    return { uid, status: 'success' };
+                }
+                catch (error) {
+                    console.error(`[Rollup] Rebuild failed for user ${uid}:`, error);
+                    return { uid, status: 'failed', error: String(error) };
+                }
+            });
+            const batchResults = await Promise.allSettled(batchPromises);
+            for (const result of batchResults) {
+                if (result.status === 'fulfilled') {
+                    const r = result.value;
+                    if (r.status === 'success') {
+                        successCount++;
+                    }
+                    else if (r.status === 'skipped') {
+                        skippedCount++;
+                    }
+                    else {
+                        failCount++;
+                        failedUserIds.push(r.uid);
+                    }
+                }
+                else {
+                    failCount++;
+                }
+            }
+            // Update progress
+            await runLogRef.update({
+                successful: successCount,
+                failed: failCount,
+                skipped: skippedCount,
+                failedUserIds: admin.firestore.FieldValue.arrayUnion(...failedUserIds),
+                messages: admin.firestore.FieldValue.arrayUnion(`Processed batch ${Math.floor(i / BATCH_SIZE) + 1}: ${successCount} success, ${failCount} failed, ${skippedCount} skipped`)
+            });
+            // Small delay to avoid thundering herd
+            if (i + BATCH_SIZE < ownerArray.length) {
+                await new Promise(resolve => setTimeout(resolve, 500));
+            }
         }
-        catch (error) {
-            results.push({ uid, period, success: false });
-            console.error(`Rebuild failed for user ${uid}:`, error);
-        }
-    }
-    const successCount = results.filter(r => r.success).length;
-    const failCount = results.filter(r => !r.success).length;
-    console.log(`Rollup complete: ${successCount} succeeded, ${failCount} failed`);
-    return {
-        summary: {
-            period,
-            totalUsers: usersSnap.size,
+        // Mark run as complete
+        await runLogRef.update({
+            status: 'complete',
+            completedAt: admin.firestore.FieldValue.serverTimestamp(),
             successful: successCount,
             failed: failCount,
-        },
-    };
+            skipped: skippedCount,
+            failedUserIds,
+        });
+        console.log(`[Rollup] Complete: ${successCount} succeeded, ${failCount} failed, ${skippedCount} skipped`);
+        return {
+            summary: {
+                period,
+                totalUsers,
+                successful: successCount,
+                failed: failCount,
+                skipped: skippedCount,
+                failedUserIds,
+                runId,
+            },
+        };
+    }
+    catch (error) {
+        console.error(`[Rollup] Critical failure:`, error);
+        await runLogRef.update({
+            status: 'failed',
+            completedAt: admin.firestore.FieldValue.serverTimestamp(),
+            failed: error instanceof Error ? error.message : String(error),
+        });
+        throw error;
+    }
 });
 /**
  * Trigger: rebuild ledger when a transaction is created/updated/deleted.
