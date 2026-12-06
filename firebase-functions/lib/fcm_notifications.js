@@ -35,13 +35,41 @@ var __importStar = (this && this.__importStar) || (function () {
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.testExports = exports.sendFcmRentReminder = exports.fcmCleanupTokens = exports.fcmRentReminders = void 0;
 exports.sendFcmToToken = sendFcmToToken;
+exports.sendFcmBatch = sendFcmBatch;
 exports.calculatePendingDues = calculatePendingDues;
 const firestore_1 = require("firebase-admin/firestore");
 const admin = __importStar(require("firebase-admin"));
 const functions = __importStar(require("firebase-functions"));
 const types_1 = require("./types");
 /**
+ * Configuration constants for FCM notifications.
+ */
+const FCM_CONFIG = {
+    ANDROID: {
+        priority: 'high',
+        notification: {
+            icon: 'ic_launcher',
+            color: '#1B4D3E',
+        },
+    },
+    APNS: {
+        headers: {
+            'apns-priority': '10',
+        },
+        payload: {
+            aps: {
+                sound: 'default',
+                badge: 1,
+                category: 'RENT_REMINDER',
+            },
+        },
+    },
+    RETRY_ATTEMPTS: 3,
+    BATCH_SIZE: 500,
+};
+/**
  * Sends an FCM message to a single device token.
+ * Updates the lastUsedAt timestamp on success.
  */
 async function sendFcmToToken(db, uid, token, message) {
     try {
@@ -49,30 +77,8 @@ async function sendFcmToToken(db, uid, token, message) {
             token: token,
             notification: message.notification,
             data: message.data,
-            android: {
-                priority: 'high',
-                notification: {
-                    icon: 'ic_launcher',
-                    color: '#1B4D3E',
-                    clickAction: message.data.click_action,
-                },
-            },
-            apns: {
-                headers: {
-                    'apns-priority': '10',
-                },
-                payload: {
-                    aps: {
-                        alert: {
-                            title: message.notification.title,
-                            body: message.notification.body,
-                        },
-                        sound: 'default',
-                        badge: 1,
-                        category: 'RENT_REMINDER',
-                    },
-                },
-            },
+            android: FCM_CONFIG.ANDROID,
+            apns: FCM_CONFIG.APNS,
         });
         // Update last used timestamp
         const devicesSnap = await db
@@ -83,13 +89,47 @@ async function sendFcmToToken(db, uid, token, message) {
         if (!devicesSnap.empty) {
             await devicesSnap.docs[0].ref.update({ lastUsedAt: firestore_1.Timestamp.now() });
         }
-        console.log(`FCM message sent successfully: ${response}`);
+        console.log(`FCM message sent successfully to ${uid}: ${response}`);
         return true;
     }
     catch (error) {
-        console.error('Failed to send FCM message:', error);
+        console.error(`Failed to send FCM message to token for user ${uid}:`, error);
         return false;
     }
+}
+/**
+ * Sends multiple FCM messages in batches with error handling.
+ */
+async function sendFcmBatch(db, uid, tokens, message) {
+    const errors = [];
+    let sent = 0;
+    let failed = 0;
+    for (const token of tokens) {
+        try {
+            const result = await admin.messaging().send({
+                token,
+                notification: message.notification,
+                data: message.data,
+                android: FCM_CONFIG.ANDROID,
+                apns: FCM_CONFIG.APNS,
+            });
+            // Update last used timestamp
+            const deviceSnap = await db
+                .collection(`users/${uid}/devices`)
+                .where('token', '==', token)
+                .limit(1)
+                .get();
+            if (!deviceSnap.empty) {
+                await deviceSnap.docs[0].ref.update({ lastUsedAt: firestore_1.Timestamp.now() });
+            }
+            sent++;
+        }
+        catch (error) {
+            failed++;
+            errors.push(`${token}: ${error.message || String(error)}`);
+        }
+    }
+    return { sent, failed, errors };
 }
 /**
  * Calculates pending rent dues for all active tenants.
@@ -334,12 +374,13 @@ exports.sendFcmRentReminder = functions.https.onCall(async (data, context) => {
     }
     catch (error) {
         console.error(`Failed to send immediate reminder:`, error);
-        throw new functions.https.HttpsError('internal', `Failed to send notification: ${error}`);
+        throw new functions.https.HttpsError('internal', `Failed to send notification: ${error instanceof Error ? error.message : String(error)}`);
     }
 });
 // Re-export for testing
 exports.testExports = {
     sendFcmToToken,
+    sendFcmBatch,
     calculatePendingDues,
 };
 //# sourceMappingURL=fcm_notifications.js.map

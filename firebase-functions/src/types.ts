@@ -1,35 +1,35 @@
-import { Firestore, Timestamp } from 'firebase-admin/firestore';
+import { Firestore, Timestamp } from "firebase-admin/firestore";
 
 /** Transaction type enum - must match Dart enums.dart */
 export enum TransactionType {
-  RENT_PAYMENT = 'RENT_PAYMENT',
-  MAINTENANCE_FEE = 'MAINTENANCE_FEE',
-  EB_BILL = 'EB_BILL',
-  WATER_BILL = 'WATER_BILL',
-  ADVANCE_RECEIVED = 'ADVANCE_RECEIVED',
-  ADVANCE_REFUND = 'ADVANCE_REFUND',
-  PROPERTY_EXPENSE = 'PROPERTY_EXPENSE',
-  OTHER = 'OTHER',
-  WAIVER = 'WAIVER',
+  RENT_PAYMENT = "RENT_PAYMENT",
+  MAINTENANCE_FEE = "MAINTENANCE_FEE",
+  EB_BILL = "EB_BILL",
+  WATER_BILL = "WATER_BILL",
+  ADVANCE_RECEIVED = "ADVANCE_RECEIVED",
+  ADVANCE_REFUND = "ADVANCE_REFUND",
+  PROPERTY_EXPENSE = "PROPERTY_EXPENSE",
+  OTHER = "OTHER",
+  WAIVER = "WAIVER",
 }
 
 /** Category for transactions */
 export enum TransactionCategory {
-  INCOME = 'INCOME',
-  EXPENSE = 'EXPENSE',
+  INCOME = "INCOME",
+  EXPENSE = "EXPENSE",
 }
 
 /** Tenant status enum */
 export enum TenantStatus {
-  ACTIVE = 'ACTIVE',
-  EXITED = 'EXITED',
+  ACTIVE = "ACTIVE",
+  EXITED = "EXITED",
 }
 
 /** Property status enum */
 export enum PropertyStatus {
-  VACANT = 'VACANT',
-  OCCUPIED = 'OCCUPIED',
-  UNDER_MAINTENANCE = 'UNDER_MAINTENANCE',
+  VACANT = "VACANT",
+  OCCUPIED = "OCCUPIED",
+  UNDER_MAINTENANCE = "UNDER_MAINTENANCE",
 }
 
 /** Helper function to check if a transaction type is a waiver */
@@ -124,9 +124,9 @@ export interface MonthlyLedgerData {
 export const fsPaths = {
   user: (uid: string) => `users/${uid}`,
   properties: (uid: string) => `users/${uid}/properties`,
-  property: (uid: string, propertyId: string) => 
+  property: (uid: string, propertyId: string) =>
     `users/${uid}/properties/${propertyId}`,
-  transactions: (uid: string, propertyId: string) => 
+  transactions: (uid: string, propertyId: string) =>
     `users/${uid}/properties/${propertyId}/transactions`,
   monthlyLedgers: (uid: string) => `users/${uid}/monthly_ledgers`,
 };

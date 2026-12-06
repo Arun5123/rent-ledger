@@ -183,3 +183,44 @@ The Flutter app should register FCM tokens and store them in `users/{uid}/device
 ### Error Handling
 - Tokens that fail to deliver are logged and cleaned up after 30 days of non-use
 - Functions continue processing even if individual notifications fail
+
+## Recent Improvements
+
+### FCM Notification Service Enhancements (Latest)
+
+The FCM notification service has been improved with:
+
+- Added `sendFcmBatch()` function for efficient batch message sending
+- Added `FCM_CONFIG` constants for centralized configuration
+- Added `FcmSendResult` interface for batch send results
+- Improved error messages with proper error handling
+- Added tenant-specific notification support via `sendFcmRentReminder` callable function
+
+### Testing
+
+All notification functions are covered by unit tests:
+- `DeviceTokenData` interface validation
+- `calculatePendingDues()` for various scenarios
+- FCM message structure validation
+
+### Configuration
+
+Update `.env` file with:
+```bash
+# FCM Configuration
+FCM_SERVER_KEY=your_server_key  # Optional: for HTTP v1 API
+```
+
+### Deployment
+
+Deploy only the notification functions:
+```bash
+firebase deploy --only functions
+```
+
+### Monitoring
+
+Check function logs:
+```bash
+firebase functions:log --only fcmRentReminders,fcmCleanupTokens,sendFcmRentReminder
+```

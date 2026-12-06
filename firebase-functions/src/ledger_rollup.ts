@@ -1,7 +1,7 @@
-import { Firestore, Timestamp } from 'firebase-admin/firestore';
-import { 
-  LedgerTransactionData, 
-  PropertyData, 
+import { Firestore, Timestamp } from "firebase-admin/firestore";
+import {
+  LedgerTransactionData,
+  PropertyData,
   TenantData,
   MonthlyLedgerData,
   PropertyLedgerSummaryData,
@@ -9,12 +9,12 @@ import {
   TransactionCategory,
   TenantStatus,
   isWaiver,
-  fsPaths 
-} from './types';
+  fsPaths,
+} from "./types";
 
 /** Helper to parse YYYY-MM string to year, month */
 export function parsePeriod(period: string): { year: number; month: number } {
-  const parts = period.split('-');
+  const parts = period.split("-");
   return {
     year: parseInt(parts[0], 10),
     month: parseInt(parts[1], 10),
@@ -24,7 +24,7 @@ export function parsePeriod(period: string): { year: number; month: number } {
 /** Helper to format year-month from date */
 export function formatPeriod(date: Date): string {
   const year = date.getFullYear();
-  const month = (date.getMonth() + 1).toString().padStart(2, '0');
+  const month = (date.getMonth() + 1).toString().padStart(2, "0");
   return `${year}-${month}`;
 }
 
@@ -48,16 +48,16 @@ export function calculatePendingDues(
   tenant: TenantData,
   property: PropertyData,
   transactions: LedgerTransactionData[],
-  targetPeriod: string
+  targetPeriod: string,
 ): { pendingDues: number; isOverdue: boolean } {
   const { leaseStartDate, status } = tenant;
-  
+
   if (status !== TenantStatus.ACTIVE) {
     return { pendingDues: 0, isOverdue: false };
   }
 
   const leaseStart = leaseStartDate.toDate();
-  const periodDate = targetPeriod.split('-').map(p => parseInt(p, 10));
+  const periodDate = targetPeriod.split("-").map((p) => parseInt(p, 10));
   const periodEnd = new Date(periodDate[0], periodDate[1], 0); // Last day of month
 
   // Tenant's lease must have started
@@ -69,24 +69,28 @@ export function calculatePendingDues(
   const daysInPeriod = periodEnd.getDate();
   const daysOccupied = Math.min(
     periodEnd.getDate(),
-    periodEnd.getDate() - Math.max(1, leaseStart.getDate()) + 1
+    periodEnd.getDate() - Math.max(1, leaseStart.getDate()) + 1,
   );
-  
+
   // Use override values if present
   const baseRent = tenant.rentOverride ?? property.baseRent;
-  const baseMaintenance = tenant.maintenanceOverride ?? property.baseMaintenance;
+  const baseMaintenance =
+    tenant.maintenanceOverride ?? property.baseMaintenance;
   const dailyRent = (baseRent + baseMaintenance) / daysInPeriod;
   const expectedRent = dailyRent * daysOccupied;
 
   // Calculate what's been collected
   const collected = transactions
-    .filter(t => t.tenantId === tenant.tenantId)
-    .filter(t => [TransactionType.RENT_PAYMENT, TransactionType.MAINTENANCE_FEE]
-      .includes(t.type as TransactionType))
+    .filter((t) => t.tenantId === tenant.tenantId)
+    .filter((t) =>
+      [TransactionType.RENT_PAYMENT, TransactionType.MAINTENANCE_FEE].includes(
+        t.type as TransactionType,
+      ),
+    )
     .reduce((sum, t) => sum + t.amount, 0);
 
   const pendingDues = Math.max(0, expectedRent - collected);
-  
+
   return { pendingDues, isOverdue: pendingDues > 0.5 };
 }
 
@@ -94,14 +98,14 @@ export function calculatePendingDues(
 export async function rebuildMonthlyLedger(
   db: Firestore,
   uid: string,
-  period: string
+  period: string,
 ): Promise<MonthlyLedgerData | null> {
   const { year, month } = parsePeriod(period);
 
   // Fetch all properties for this user
   const propertiesSnap = await db
     .collection(fsPaths.properties(uid))
-    .where('isArchived', '==', false)
+    .where("isArchived", "==", false)
     .get();
 
   const properties: Record<string, PropertyData> = {};
@@ -112,25 +116,23 @@ export async function rebuildMonthlyLedger(
 
   // Fetch all transactions across all properties for the period
   const transactions: LedgerTransactionData[] = [];
-  
+
   for (const propId of Object.keys(properties)) {
     const txnCol = db.collection(fsPaths.transactions(uid, propId));
-    
+
     // Query by billing period (YYYY-MM format)
-    const txnSnap = await txnCol
-      .where('billingPeriod', '==', period)
-      .get();
-    
-    txnSnap.forEach(doc => {
+    const txnSnap = await txnCol.where("billingPeriod", "==", period).get();
+
+    txnSnap.forEach((doc) => {
       transactions.push(doc.data() as LedgerTransactionData);
     });
 
     // Also include WAIVER transactions (they affect counts but not amounts)
     const waiverSnap = await txnCol
-      .where('type', '==', TransactionType.WAIVER)
+      .where("type", "==", TransactionType.WAIVER)
       .get();
-    
-    waiverSnap.forEach(doc => {
+
+    waiverSnap.forEach((doc) => {
       transactions.push(doc.data() as LedgerTransactionData);
     });
   }
@@ -138,10 +140,12 @@ export async function rebuildMonthlyLedger(
   // Fetch tenants for pending dues calculation
   const tenants: Record<string, TenantData> = {};
   for (const propId of Object.keys(properties)) {
-    const tenantCol = db.collection(`users/${uid}/properties/${propId}/tenants`);
-    
+    const tenantCol = db.collection(
+      `users/${uid}/properties/${propId}/tenants`,
+    );
+
     const tenantSnap = await tenantCol.get();
-    tenantSnap.forEach(doc => {
+    tenantSnap.forEach((doc) => {
       const data = doc.data() as TenantData;
       tenants[doc.id] = data;
     });
@@ -149,7 +153,7 @@ export async function rebuildMonthlyLedger(
 
   // Aggregate by property
   const propertyBreakdown: Record<string, PropertyLedgerSummaryData> = {};
-  
+
   for (const propId of Object.keys(properties)) {
     const prop = properties[propId];
     propertyBreakdown[propId] = {
@@ -173,7 +177,7 @@ export async function rebuildMonthlyLedger(
 
   for (const txn of transactions) {
     const propId = txn.propertyId;
-    
+
     // Skip if property not found
     if (!propertyBreakdown[propId]) continue;
 
@@ -221,15 +225,17 @@ export async function rebuildMonthlyLedger(
   for (const tenant of Object.values(tenants)) {
     const prop = properties[tenant.propertyId];
     if (!prop) continue;
-    
-    const tenantTxns = transactions.filter(t => t.tenantId === tenant.tenantId);
+
+    const tenantTxns = transactions.filter(
+      (t) => t.tenantId === tenant.tenantId,
+    );
     const { pendingDues: due } = calculatePendingDues(
       tenant,
       prop,
       tenantTxns,
-      period
+      period,
     );
-    
+
     if (due > 0.5) {
       pendingDues += due;
       pendingTenantCount++;
@@ -254,10 +260,7 @@ export async function rebuildMonthlyLedger(
   };
 
   // Write to Firestore
-  await db
-    .collection(fsPaths.monthlyLedgers(uid))
-    .doc(period)
-    .set(ledger);
+  await db.collection(fsPaths.monthlyLedgers(uid)).doc(period).set(ledger);
 
   return ledger;
 }
@@ -267,10 +270,14 @@ export async function rebuildLedgersInRange(
   db: Firestore,
   uid: string,
   firstPeriod: string,
-  lastPeriod: string
+  lastPeriod: string,
 ): Promise<string[]> {
-  const [firstYear, firstMonth] = firstPeriod.split('-').map(p => parseInt(p, 10));
-  const [lastYear, lastMonth] = lastPeriod.split('-').map(p => parseInt(p, 10));
+  const [firstYear, firstMonth] = firstPeriod
+    .split("-")
+    .map((p) => parseInt(p, 10));
+  const [lastYear, lastMonth] = lastPeriod
+    .split("-")
+    .map((p) => parseInt(p, 10));
 
   const results: string[] = [];
 
@@ -278,7 +285,7 @@ export async function rebuildLedgersInRange(
   let month = firstMonth;
 
   while (year < lastYear || (year === lastYear && month <= lastMonth)) {
-    const period = `${year}-${month.toString().padStart(2, '0')}`;
+    const period = `${year}-${month.toString().padStart(2, "0")}`;
     try {
       await rebuildMonthlyLedger(db, uid, period);
       results.push(period);
