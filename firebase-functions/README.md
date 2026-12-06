@@ -1,6 +1,6 @@
 # Rent Ledger - Cloud Functions
 
-Cloud Functions for monthly ledger rollups and data aggregation.
+Cloud Functions for monthly ledger rollups and FCM notifications.
 
 ## Setup
 
@@ -35,6 +35,24 @@ Runs on the 1st of every month at 02:00 IST to rebuild the previous month's ledg
 - **Timezone**: Asia/Kolkata
 - **Purpose**: Authoritative monthly ledger aggregation
 
+#### `fcmRentReminders`
+Sends FCM push notifications for rent due reminders.
+
+- **Cron**: `0 6 * * 5,10,15,30` (runs at 06:00 on the 5th, 10th, 15th, and 30th)
+- **Timezone**: Asia/Kolkata
+- **Purpose**: Push notifications to landlords with pending dues
+- **Behavior**:
+  - Only sends to users who have enabled notifications and set a matching `rentReminderDay`
+  - Calculates pending dues for all active tenants
+  - Sends to all registered FCM device tokens
+
+#### `fcmCleanupTokens`
+Cleans up expired device tokens.
+
+- **Cron**: `0 3 * * *` (runs daily at 03:00)
+- **Timezone**: Asia/Kolkata
+- **Purpose**: Removes device tokens not used in 30+ days
+
 ### Firestore Triggers
 
 #### `onTransactionChange`
@@ -65,6 +83,31 @@ Rebuild ledgers for a date range (useful for backfilling).
   - `lastPeriod` (string, format: `YYYY-MM`)
 - **Returns**: `{ success: boolean, periodsRebuilt: string[], count: number }`
 
+#### `sendFcmRentReminder(data: { tenantId: string, propertyId: string, amount: number, period?: string })`
+Send an immediate FCM rent reminder notification.
+
+- **Parameters**:
+  - `tenantId` (string): Tenant identifier
+  - `propertyId` (string): Property identifier
+  - `amount` (number): Amount owed
+  - `period` (string, optional): Billing period
+- **Returns**: `{ success: boolean, reason?: string, notificationsSent?: number }`
+- **Purpose**: Allows the app to send instant reminders when the user taps "Remind"
+
+### Data Model
+
+#### Device Tokens Collection
+Path: `users/{uid}/devices/{token}`
+
+```typescript
+interface DeviceTokenData {
+  token: string;           // FCM registration token
+  platform: 'android' | 'ios';
+  createdAt: Timestamp;    // When the token was registered
+  lastUsedAt?: Timestamp;  // Last time a notification was sent to this token
+}
+```
+
 ## Development
 
 ### Running emulators locally:
@@ -86,12 +129,22 @@ npx jest
 
 ## Architecture
 
-The Cloud Functions serve as the **source of truth** for monthly ledger data.
+The Cloud Functions serve as the **source of truth** for monthly ledger data and provide FCM push notifications.
 
 1. When a transaction occurs, the `onTransactionChange` trigger fires
 2. The function queries all relevant transactions for the affected period
 3. Aggregates income, expenses, and property breakdowns
 4. Writes the consolidated `MonthlyLedger` document
+
+## FCM Notification Flow
+
+1. User enables notifications and sets a `rentReminderDay` (1, 5, 10, 15, or 30)
+2. Device tokens are stored in `users/{uid}/devices`
+3. The `fcmRentReminders` function runs on the 5th, 10th, 15th, and 30th at 6:00 AM IST
+4. For each user, it:
+   - Checks if notifications are enabled and the reminder day matches
+   - Calculates pending dues for all active tenants
+   - Sends a formatted notification to all registered device tokens
 
 ## Data Model
 
@@ -112,3 +165,21 @@ Where `period` is `YYYY-MM` format:
 - `propertyBreakdown`: Per-property aggregated summary
 - `transactionCount`: Total transactions in the period
 - `updatedAt`: Last update timestamp
+```
+
+## Implementation Notes
+
+### Device Token Registration
+The Flutter app should register FCM tokens and store them in `users/{uid}/devices`. The token document should include:
+- `token`: The FCM registration token
+- `platform`: `'android'` or `'ios'`
+- `createdAt`: Server timestamp when the token was first registered
+
+### Notification Content
+- Title: "Rent due reminder"
+- Body: Format varies based on reminder day and number of tenants
+- Data payload: Contains `click_action`, `rental_period`, `tenant_count`, `total_due`
+
+### Error Handling
+- Tokens that fail to deliver are logged and cleaned up after 30 days of non-use
+- Functions continue processing even if individual notifications fail

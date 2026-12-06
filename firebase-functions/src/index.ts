@@ -2,6 +2,11 @@ import * as functions from 'firebase-functions';
 import * as admin from 'firebase-admin';
 import { rebuildMonthlyLedger, rebuildLedgersInRange, formatPeriod } from './ledger_rollup';
 import { fsPaths, TransactionType } from './types';
+import { 
+  sendFcmToToken, 
+  calculatePendingDues, 
+  DeviceTokenData
+} from './fcm_notifications';
 
 admin.initializeApp();
 const db = admin.firestore();
@@ -94,7 +99,6 @@ export const onTransactionChange = functions.firestore
 
     // Queue rebuilds for each affected period
     for (const period of Array.from(periodsToRebuild)) {
-      // Use a small delay to batch rapid-fire writes
       await new Promise(resolve => setTimeout(resolve, 100));
       
       try {
@@ -119,16 +123,13 @@ export const onTenantChange = functions.firestore
     const after = change.after.data();
 
     if (!after) {
-      // Tenant deleted - could affect historical ledgers
       return null;
     }
 
     if (after.status !== 'ACTIVE') {
-      // Inactive tenant - no new pending dues
       return null;
     }
 
-    // Get the tenant's lease period and determine current period
     const leaseStart = after.leaseStartDate?.toDate();
     const now = new Date();
     
@@ -136,7 +137,6 @@ export const onTenantChange = functions.firestore
       return null;
     }
 
-    // Get current period
     const currentPeriod = formatPeriod(now);
     
     try {
@@ -151,12 +151,9 @@ export const onTenantChange = functions.firestore
 
 /**
  * Manual callable function for admins to rebuild a specific period.
- * Usage: 
- *   const rebuild = functions.https.onCall(...)
  */
 export const rebuildLedgerForPeriod = functions.https.onCall(
   async (data, context) => {
-    // Verify authenticated
     if (!context.auth) {
       throw new functions.https.HttpsError(
         'unauthenticated',
@@ -174,7 +171,6 @@ export const rebuildLedgerForPeriod = functions.https.onCall(
       );
     }
 
-    // Validate period format
     const parts = period.split('-');
     if (parts.length !== 2) {
       throw new functions.https.HttpsError(
@@ -213,7 +209,6 @@ export const rebuildLedgerForPeriod = functions.https.onCall(
 
 /**
  * Callable function to rebuild ledgers for a date range.
- * Useful for backfilling historical data.
  */
 export const rebuildLedgersBatch = functions.https.onCall(
   async (data, context) => {
@@ -256,4 +251,6 @@ export const testExports = {
   rebuildMonthlyLedger,
   rebuildLedgersInRange,
   formatPeriod,
+  sendFcmToToken,
+  calculatePendingDues,
 };

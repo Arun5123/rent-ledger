@@ -1,0 +1,63 @@
+import { Firestore, Timestamp } from 'firebase-admin/firestore';
+import * as functions from 'firebase-functions';
+/**
+ * FCM message payload for rent reminders.
+ */
+export type FcmMessageData = {
+    click_action: string;
+    rental_period: string;
+    tenant_count: string;
+    total_due: string;
+    tenant_id?: string;
+    property_id?: string;
+    amount?: string;
+    period?: string;
+};
+export interface FcmMessage {
+    notification: {
+        title: string;
+        body: string;
+    };
+    data: FcmMessageData;
+}
+/**
+ * Device token document structure.
+ */
+export interface DeviceTokenData {
+    token: string;
+    platform: 'android' | 'ios';
+    createdAt: Timestamp;
+    lastUsedAt?: Timestamp;
+}
+/**
+ * Sends an FCM message to a single device token.
+ */
+export declare function sendFcmToToken(db: Firestore, uid: string, token: string, message: FcmMessage): Promise<boolean>;
+/**
+ * Calculates pending rent dues for all active tenants.
+ * Similar to the Dart-side calculation but simplified for Cloud Functions.
+ */
+export declare function calculatePendingDues(db: Firestore, uid: string, period: string): Promise<{
+    tenantIds: string[];
+    tenantNames: string[];
+    totalDue: number;
+    properties: Record<string, string>;
+}>;
+/**
+ * Scheduled function to send rent reminder notifications.
+ * Runs on the 5th, 10th, 15th, or 30th of each month based on user preference.
+ */
+export declare const fcmRentReminders: functions.CloudFunction<unknown>;
+/**
+ * Scheduled function to clean up expired device tokens.
+ * Runs daily at 03:00 AM IST.
+ */
+export declare const fcmCleanupTokens: functions.CloudFunction<unknown>;
+/**
+ * Callable function to send an immediate FCM rent reminder notification.
+ */
+export declare const sendFcmRentReminder: functions.HttpsFunction & functions.Runnable<any>;
+export declare const testExports: {
+    sendFcmToToken: typeof sendFcmToToken;
+    calculatePendingDues: typeof calculatePendingDues;
+};
