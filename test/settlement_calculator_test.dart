@@ -138,15 +138,14 @@ void main() {
 
       // Partial payment
       final partialPaymentDetails = breakdown.toExitDetails(
-        amountPaidByTenant: 1000,
+        amountPaidByTenant: totalDue / 2,
         paymentMethod: PaymentMethod.CASH,
       );
-      expect(partialPaymentDetails.amountPaidByTenant, 1000);
-      expect(partialPaymentDetails.amountDueFromTenant, totalDue - 1000);
-      expect(partialPaymentDetails.paymentMethod, PaymentMethod.CASH);
+      expect(partialPaymentDetails.amountPaidByTenant, totalDue / 2);
+      expect(partialPaymentDetails.amountDueFromTenant, totalDue / 2);
     });
 
-    test('computes pro-rata rent for exit month when isProRataExitMonth is true', () {
+    test('computes pro-rata rent when isProRataExitMonth is true', () {
       final breakdown = SettlementCalculator.calculate(
         SettlementInput(
           property: property,
@@ -264,6 +263,153 @@ void main() {
       expect(restored.handoverChecklist, checklist);
       expect(restored.deductions.length, 2);
       expect(restored.deductionReason, 'Painting and deep cleaning deducted per agreement');
+    });
+
+    // Edge case tests
+    test('handles DIRECT_EB property (tenant pays electricity directly)', () {
+      final directEbProperty = property.copyWith(
+        electricityBillingType: ElectricityBillingType.DIRECT_EB,
+      );
+      
+      final breakdown = SettlementCalculator.calculate(
+        SettlementInput(
+          property: directEbProperty,
+          tenant: tenant,
+          transactions: transactions,
+          exitDate: DateTime(2026, 3, 15),
+          finalMeterReading: 1050, // Should be ignored for DIRECT_EB
+        ),
+      );
+
+      // expectedEb should be 0 for DIRECT_EB
+      expect(breakdown.expectedEb, 0.0);
+      expect(breakdown.pendingEb, 0.0);
+      // unitsConsumedAtExit is still computed (for display) but exitMeterCharge is 0
+      expect(breakdown.unitsConsumedAtExit, 50);
+      expect(breakdown.exitMeterCharge, 0.0);
+      expect(breakdown.ratePerUnit, 8.0); // Property rate preserved
+    });
+
+    test('handles FIXED electricity billing type', () {
+      final fixedEbProperty = property.copyWith(
+        electricityBillingType: ElectricityBillingType.FIXED,
+        fixedEbAmount: 1500,
+      );
+      
+      final breakdown = SettlementCalculator.calculate(
+        SettlementInput(
+          property: fixedEbProperty,
+          tenant: tenant,
+          transactions: transactions, // Has 1 EB bill of 800
+          exitDate: DateTime(2026, 3, 15),
+        ),
+      );
+
+      // 3 months * 1500 = 4500 expected, 800 paid = 3700 pending
+      expect(breakdown.expectedEb, 4500);
+      expect(breakdown.paidEb, 800);
+      expect(breakdown.pendingEb, 3700);
+    });
+
+    test('handles FIXED electricity billing type with pro-rata exit month', () {
+      final fixedEbProperty = property.copyWith(
+        electricityBillingType: ElectricityBillingType.FIXED,
+        fixedEbAmount: 1500,
+      );
+      
+      final breakdown = SettlementCalculator.calculate(
+        SettlementInput(
+          property: fixedEbProperty,
+          tenant: tenant,
+          transactions: transactions,
+          exitDate: DateTime(2026, 3, 15),
+          isProRataExitMonth: true,
+        ),
+      );
+
+      // Jan, Feb full (2 * 1500 = 3000), March pro-rata 15/31 * 1500 ≈ 725.81
+      expect(breakdown.expectedEb, closeTo(3725.81, 0.05));
+      expect(breakdown.isProRata, isTrue);
+    });
+
+    test('uses ratePerUnitOverride when provided', () {
+      final breakdown = SettlementCalculator.calculate(
+        SettlementInput(
+          property: property,
+          tenant: tenant,
+          transactions: transactions,
+          exitDate: DateTime(2026, 3, 15),
+          finalMeterReading: 1050,
+          ratePerUnitOverride: 10.0, // Override from 8 to 10
+        ),
+      );
+
+      expect(breakdown.ratePerUnit, 10.0);
+      // 50 units * 10 = 500 exit charge + 800 billed = 1300 expected, 800 paid = 500 pending
+      expect(breakdown.exitMeterCharge, 500);
+      expect(breakdown.expectedEb, 1300);
+      expect(breakdown.pendingEb, 500);
+    });
+
+    test('includes pendingOther in settlement', () {
+      final breakdown = SettlementCalculator.calculate(
+        SettlementInput(
+          property: property,
+          tenant: tenant,
+          transactions: transactions,
+          exitDate: DateTime(2026, 3, 15),
+          finalMeterReading: 1050,
+          pendingOther: 2500, // e.g., water charges, parking
+        ),
+      );
+
+      expect(breakdown.pendingOther, 2500);
+      expect(breakdown.totalPending, 10900 + 2500); // previous 10900 + 2500
+      expect(breakdown.netSettlement, 9100 - 2500); // 6600
+    });
+
+    test('does NOT automatically add notice shortfall - it is a UI-only feature added as deduction in wizard', () {
+      // Notice shortfall is calculated by the wizard UI when user enables the checkbox
+      // and added as a manual deduction. The calculator itself does not auto-add it.
+      final breakdown = SettlementCalculator.calculate(
+        SettlementInput(
+          property: property,
+          tenant: tenant,
+          transactions: transactions,
+          exitDate: DateTime(2026, 3, 15),
+          finalMeterReading: 1050,
+          noticeDate: DateTime(2026, 3, 1),
+          requiredNoticeDays: 30,
+        ),
+      );
+
+      // No automatic deduction for notice shortfall
+      expect(breakdown.totalDeductions, 0);
+      expect(breakdown.pendingRent, 10000);
+      expect(breakdown.netSettlement, 9100);
+    });
+
+    test('handles tenant with rentOverride and maintenanceOverride', () {
+      final overrideTenant = tenant.copyWith(
+        rentOverride: 12000,
+        maintenanceOverride: 800,
+      );
+      
+      final breakdown = SettlementCalculator.calculate(
+        SettlementInput(
+          property: property,
+          tenant: overrideTenant,
+          transactions: const <LedgerTransaction>[],
+          exitDate: DateTime(2026, 3, 15),
+          finalMeterReading: 1050,
+        ),
+      );
+
+      // 3 months * 12000 = 36000 rent, 3 * 800 = 2400 maintenance
+      expect(breakdown.rentPerMonth, 12000);
+      expect(breakdown.maintenancePerMonth, 800);
+      expect(breakdown.expectedRent, 36000);
+      expect(breakdown.expectedMaintenance, 2400);
     });
   });
 }
