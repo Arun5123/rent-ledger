@@ -48,6 +48,32 @@ service cloud.firestore {
       return value in ['CASH', 'UPI', 'BANK_TRANSFER', 'CHEQUE', 'OTHER'];
     }
 
+    // Validates phone number format - simple sanity check for Indian numbers
+    function validPhone(value) {
+      if !(value is string) { return false; }
+      return value.matches('^(\\+91|0)?[0-9]{10}$');
+    }
+
+    // Validates currency is a 3-letter ISO code
+    function validCurrency(value) {
+      if !(value is string) { return false; }
+      return value.matches('^[A-Z]{3}$');
+    }
+
+    // Validates notes length
+    function validNotes(value) {
+      if value == null { return true; }
+      if !(value is string) { return false; }
+      return value.size() <= 500;
+    }
+
+    // Validates URL format for external references
+    function validUrl(value) {
+      if value == null { return true; }
+      if !(value is string) { return false; }
+      return value.matches('^https?://.+');
+    }
+
     // Validates YYYY-MM format for billing period
     function validBillingPeriod(value) {
       if !(value is string) { return false; }
@@ -62,8 +88,8 @@ service cloud.firestore {
     function validUser(data) {
       return data.keys().hasAll(['uid', 'name', 'currency', 'defaultRatePerUnit', 'notificationsEnabled', 'rentReminderDay', 'onboardingComplete', 'createdAt', 'updatedAt'])
         && data.uid == request.auth.uid
-        && data.name is string
-        && data.currency is string
+        && data.name is string && data.name.size() <= 100
+        && validCurrency(data.currency)
         && data.defaultRatePerUnit is number && data.defaultRatePerUnit >= 0
         && data.notificationsEnabled is bool
         && data.rentReminderDay is int && data.rentReminderDay >= 1 && data.rentReminderDay <= 28
@@ -75,9 +101,9 @@ service cloud.firestore {
     function validProperty(data) {
       return data.keys().hasAll(['propertyId', 'propertyName', 'address', 'city', 'type', 'currentStatus', 'baseRent', 'baseMaintenance', 'electricityBillingType', 'currentEbMeterReading', 'ratePerUnit', 'fixedEbAmount', 'photos', 'isArchived', 'createdAt', 'updatedAt'])
         && data.propertyId is string
-        && data.propertyName is string
-        && data.address is string
-        && data.city is string
+        && data.propertyName is string && data.propertyName.size() <= 100
+        && data.address is string && data.address.size() <= 200
+        && data.city is string && data.city.size() <= 50
         && validPropertyType(data.type)
         && validPropertyStatus(data.currentStatus)
         && validElectricityBillingType(data.electricityBillingType)
@@ -98,7 +124,7 @@ service cloud.firestore {
         && data.propertyId is string
         && data.ownerId is string && data.ownerId == request.auth.uid
         && data.name is string
-        && data.phone is string
+        && validPhone(data.phone)
         && data.advanceDepositAmount is number && data.advanceDepositAmount >= 0
         && data.leaseStartDate is timestamp
         && validTenantStatus(data.status)
@@ -113,12 +139,19 @@ service cloud.firestore {
         && data.ownerId is string && data.ownerId == request.auth.uid
         && validTransactionType(data.type)
         && validTransactionCategory(data.category)
-        && data.amount is number && data.amount >= 0
+        && data.amount is number && data.amount >= 0 && data.amount <= 100000000
         && validPaymentMethod(data.paymentMethod)
         && validBillingPeriod(data.billingPeriod)
         && data.recordedAt is timestamp
-        && data.createdBy is string
-        && data.createdAt is timestamp;
+        && data.createdBy is string && data.createdBy == request.auth.uid
+        && data.createdAt is timestamp
+        && (data.tenantId == null || data.tenantId is string)
+        && (data.tenantName == null || data.tenantName is string && data.tenantName.size() <= 100)
+        && (data.ebDetails == null || data.ebDetails is map)
+        && (data.expenseCategory == null || data.expenseCategory is string)
+        && (data.meterPhotoUrl == null || validUrl(data.meterPhotoUrl))
+        && (data.notes == null || validNotes(data.notes))
+        && (data.receiptUrl == null || validUrl(data.receiptUrl));
     }
 
     function validMonthlyLedger(data) {
