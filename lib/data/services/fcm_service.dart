@@ -163,10 +163,56 @@ final class FcmService {
         final data = jsonDecode(response.body);
         return data['success'] == true;
       }
+      debugPrint('FCM rent reminder HTTP ${response.statusCode}: ${response.body}');
       return false;
     } catch (e) {
       debugPrint('Failed to send rent reminder: $e');
       return false;
+    }
+  }
+
+  /// Sends rent reminders to all devices for a tenant.
+  /// Useful for broadcasting to multiple registered devices.
+  Future<int> sendRentReminderToAllDevices({
+    required String tenantId,
+    required String propertyId,
+    required double amount,
+    String? period,
+  }) async {
+    final uid = FirebaseAuth.instance.currentUser?.uid;
+    if (uid == null) return 0;
+
+    try {
+      final idToken = await FirebaseAuth.instance.currentUser?.getIdToken();
+      if (idToken == null) return 0;
+
+      final url = Uri.parse('https://us-central1-rentledger-prod-a1b2c.cloudfunctions.net/sendFcmRentReminder');
+      
+      final response = await http.post(
+        url,
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': 'Bearer $idToken',
+        },
+        body: jsonEncode({
+          'tenantId': tenantId,
+          'propertyId': propertyId,
+          'amount': amount,
+          'period': period,
+          'auth': {'uid': uid},
+          'broadcast': true,
+        }),
+      );
+
+      if (response.statusCode == 200) {
+        final data = jsonDecode(response.body);
+        return data['notificationsSent'] ?? 0;
+      }
+      debugPrint('FCM batch reminder HTTP ${response.statusCode}: ${response.body}');
+      return 0;
+    } catch (e) {
+      debugPrint('Failed to send batch rent reminder: $e');
+      return 0;
     }
   }
 
