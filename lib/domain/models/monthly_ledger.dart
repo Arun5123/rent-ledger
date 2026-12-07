@@ -8,6 +8,7 @@ class PropertyLedgerSummary {
     this.rentCollected = 0,
     this.maintenanceCollected = 0,
     this.ebCollected = 0,
+    this.waterCollected = 0,
     this.otherIncome = 0,
     this.expenses = 0,
     this.transactionCount = 0,
@@ -18,12 +19,17 @@ class PropertyLedgerSummary {
   final double rentCollected;
   final double maintenanceCollected;
   final double ebCollected;
+  final double waterCollected;
   final double otherIncome;
   final double expenses;
   final int transactionCount;
 
   double get totalIncome =>
-      rentCollected + maintenanceCollected + ebCollected + otherIncome;
+      rentCollected +
+      maintenanceCollected +
+      ebCollected +
+      waterCollected +
+      otherIncome;
   double get netIncome => totalIncome - expenses;
 
   factory PropertyLedgerSummary.fromJson(Map<String, dynamic> json) =>
@@ -33,6 +39,7 @@ class PropertyLedgerSummary {
         rentCollected: JsonUtils.toDouble(json['rentCollected']),
         maintenanceCollected: JsonUtils.toDouble(json['maintenanceCollected']),
         ebCollected: JsonUtils.toDouble(json['ebCollected']),
+        waterCollected: JsonUtils.toDouble(json['waterCollected']),
         otherIncome: JsonUtils.toDouble(json['otherIncome']),
         expenses: JsonUtils.toDouble(json['expenses']),
         transactionCount: JsonUtils.toInt(json['transactionCount']),
@@ -44,6 +51,7 @@ class PropertyLedgerSummary {
         'rentCollected': JsonUtils.money(rentCollected),
         'maintenanceCollected': JsonUtils.money(maintenanceCollected),
         'ebCollected': JsonUtils.money(ebCollected),
+        'waterCollected': JsonUtils.money(waterCollected),
         'otherIncome': JsonUtils.money(otherIncome),
         'expenses': JsonUtils.money(expenses),
         'transactionCount': transactionCount,
@@ -60,6 +68,7 @@ class MonthlyLedger {
     this.totalRentCollected = 0,
     this.totalMaintenanceCollected = 0,
     this.totalEbCollected = 0,
+    this.totalWaterCollected = 0,
     this.totalOtherIncome = 0,
     this.totalExpensesIncurred = 0,
     this.pendingDues = 0,
@@ -77,6 +86,7 @@ class MonthlyLedger {
   final double totalRentCollected;
   final double totalMaintenanceCollected;
   final double totalEbCollected;
+  final double totalWaterCollected;
   final double totalOtherIncome;
   final double totalExpensesIncurred;
 
@@ -92,6 +102,7 @@ class MonthlyLedger {
       totalRentCollected +
       totalMaintenanceCollected +
       totalEbCollected +
+      totalWaterCollected +
       totalOtherIncome;
 
   double get netOperatingIncome => totalIncome - totalExpensesIncurred;
@@ -123,6 +134,7 @@ class MonthlyLedger {
       totalMaintenanceCollected:
           JsonUtils.toDouble(json['totalMaintenanceCollected']),
       totalEbCollected: JsonUtils.toDouble(json['totalEbCollected']),
+      totalWaterCollected: JsonUtils.toDouble(json['totalWaterCollected']),
       totalOtherIncome: JsonUtils.toDouble(json['totalOtherIncome']),
       totalExpensesIncurred: JsonUtils.toDouble(json['totalExpensesIncurred']),
       pendingDues: JsonUtils.toDouble(json['pendingDues']),
@@ -143,9 +155,9 @@ class MonthlyLedger {
         'year': year,
         'month': month,
         'totalRentCollected': JsonUtils.money(totalRentCollected),
-        'totalMaintenanceCollected':
-            JsonUtils.money(totalMaintenanceCollected),
+        'totalMaintenanceCollected': JsonUtils.money(totalMaintenanceCollected),
         'totalEbCollected': JsonUtils.money(totalEbCollected),
+        'totalWaterCollected': JsonUtils.money(totalWaterCollected),
         'totalOtherIncome': JsonUtils.money(totalOtherIncome),
         'totalExpensesIncurred': JsonUtils.money(totalExpensesIncurred),
         'pendingDues': JsonUtils.money(pendingDues),

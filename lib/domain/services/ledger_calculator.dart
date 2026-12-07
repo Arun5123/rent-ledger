@@ -173,7 +173,12 @@ abstract final class LedgerCalculator {
         if (txn.type == TransactionType.EB_BILL && txn.isIncome) {
           ebRaised += txn.amount;
         }
-        if (txn.type.isRecurringIncome && txn.isIncome) paid += txn.amount;
+        if ((txn.type == TransactionType.RENT_PAYMENT ||
+                txn.type == TransactionType.MAINTENANCE_FEE ||
+                txn.type == TransactionType.EB_BILL) &&
+            txn.isIncome) {
+          paid += txn.amount;
+        }
       }
 
       final expectedEb = fixedEb > 0 ? fixedEb : ebRaised;
@@ -294,6 +299,7 @@ abstract final class LedgerCalculator {
     var rent = 0.0;
     var maintenance = 0.0;
     var eb = 0.0;
+    var water = 0.0;
     var other = 0.0;
     var expenses = 0.0;
     var count = 0;
@@ -326,6 +332,7 @@ abstract final class LedgerCalculator {
       var r = summary.rentCollected;
       var m = summary.maintenanceCollected;
       var e = summary.ebCollected;
+      var w = summary.waterCollected;
       var o = summary.otherIncome;
       var x = summary.expenses;
 
@@ -336,6 +343,8 @@ abstract final class LedgerCalculator {
           m += txn.amount;
         case TransactionType.EB_BILL:
           e += txn.amount;
+        case TransactionType.WATER_BILL:
+          w += txn.amount;
         default:
           if (txn.isIncome) {
             o += txn.amount;
@@ -350,6 +359,7 @@ abstract final class LedgerCalculator {
         rentCollected: r,
         maintenanceCollected: m,
         ebCollected: e,
+        waterCollected: w,
         otherIncome: o,
         expenses: x,
         transactionCount: summary.transactionCount + 1,
@@ -362,6 +372,8 @@ abstract final class LedgerCalculator {
           maintenance += txn.amount;
         case TransactionType.EB_BILL:
           eb += txn.amount;
+        case TransactionType.WATER_BILL:
+          water += txn.amount;
         default:
           if (txn.isIncome) {
             other += txn.amount;
@@ -413,6 +425,7 @@ abstract final class LedgerCalculator {
       totalRentCollected: JsonUtils.money(rent),
       totalMaintenanceCollected: JsonUtils.money(maintenance),
       totalEbCollected: JsonUtils.money(eb),
+      totalWaterCollected: JsonUtils.money(water),
       totalOtherIncome: JsonUtils.money(other),
       totalExpensesIncurred: JsonUtils.money(expenses),
       pendingDues: JsonUtils.money(pendingDues),

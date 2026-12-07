@@ -86,6 +86,34 @@ void main() {
       expect(due.dueAmount, 6000.0);
     });
 
+    test('does not let water payments offset rent or maintenance dues', () {
+      final waterPayment = LedgerTransaction(
+        transactionId: 'water-1',
+        propertyId: 'p1',
+        ownerId: 'u1',
+        tenantId: 't1',
+        type: TransactionType.WATER_BILL,
+        category: TransactionCategory.INCOME,
+        amount: 500,
+        billingPeriod: '2026-10',
+        recordedAt: DateTime(2026, 10, 5),
+        createdBy: 'u1',
+        createdAt: now,
+      );
+
+      final due = LedgerCalculator.dueForTenant(
+        tenant: activeTenant,
+        property: property,
+        transactions: [waterPayment],
+        month: now,
+      );
+
+      expect(due, isNotNull);
+      expect(due!.expectedAmount, 16000.0);
+      expect(due.paidAmount, 0.0);
+      expect(due.dueAmount, 16000.0);
+    });
+
     test('returns null when fully paid (nothing pending)', () {
       final rentPayment = LedgerTransaction(
         transactionId: 'tx1',

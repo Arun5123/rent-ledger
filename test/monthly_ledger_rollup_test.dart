@@ -14,6 +14,7 @@ void main() {
     late LedgerTransaction rentPayment;
     late LedgerTransaction maintenanceFee;
     late LedgerTransaction ebBill;
+    late LedgerTransaction waterBill;
     late LedgerTransaction expense;
     late LedgerTransaction waiver;
     late LedgerTransaction advanceRefund;
@@ -81,6 +82,11 @@ void main() {
         recordedAt: DateTime(2026, 10, 5),
         createdBy: 'user-001',
         createdAt: DateTime(2026, 10, 5),
+      );
+
+      waterBill = ebBill.copyWith(
+        type: TransactionType.WATER_BILL,
+        amount: 300,
       );
 
       expense = LedgerTransaction(
@@ -396,6 +402,20 @@ void main() {
       expect(ledger.totalEbCollected, 850.0);
       expect(ledger.totalExpensesIncurred, 0.0);
       expect(ledger.propertyBreakdown['prop-001']!.ebCollected, 850.0);
+    });
+
+    test('rollup tracks water collections separately from other income', () {
+      final ledger = LedgerCalculator.rollUp(
+        properties: [property1],
+        tenants: const [],
+        transactions: [waterBill],
+        month: now,
+      );
+
+      expect(ledger.totalWaterCollected, 300.0);
+      expect(ledger.totalOtherIncome, 0.0);
+      expect(ledger.propertyBreakdown['prop-001']!.waterCollected, 300.0);
+      expect(ledger.totalIncome, 300.0);
     });
 
     test('rollup prorates pending dues for a mid-month lease start', () {
