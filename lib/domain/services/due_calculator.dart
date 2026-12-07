@@ -97,17 +97,17 @@ abstract final class DueCalculator {
             txn.billingPeriod.isNotEmpty && txn.billingPeriod == period;
         if (!recordedInMonth && !matchesBilling) continue;
         if (txn.isWaiver) {
-          waived += txn.amount;
+          waived += txn.ledgerAmount;
           continue;
         }
         if (txn.type == TransactionType.EB_BILL && txn.isIncome) {
-          ebRaised += txn.amount;
+          ebRaised += txn.ledgerAmount;
         }
         if ((txn.type == TransactionType.RENT_PAYMENT ||
                 txn.type == TransactionType.MAINTENANCE_FEE ||
                 txn.type == TransactionType.EB_BILL) &&
             txn.isIncome) {
-          paid += txn.amount;
+          paid += txn.ledgerAmount;
         }
       }
 

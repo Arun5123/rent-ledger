@@ -178,7 +178,11 @@ class FirestoreTransactionRepository implements TransactionRepository {
         final payload = transaction.toJson()
           ..['transactionId'] = reference.id
           ..['ownerId'] = uid
-          ..['propertyId'] = transaction.propertyId;
+          ..['propertyId'] = transaction.propertyId
+          ..['createdBy'] = uid
+          ..['isReversal'] = false
+          ..['reversesTransactionId'] = null
+          ..['reversalReason'] = null;
 
         final batch = _db.batch();
         batch.set(reference, payload);
@@ -232,19 +236,51 @@ class FirestoreTransactionRepository implements TransactionRepository {
     LedgerTransaction transaction,
   ) =>
       guardAsync(() async {
-        final reference =
-            _doc(uid, transaction.propertyId, transaction.transactionId);
-        final data = transaction.toJson();
+        if (transaction.isReversal) {
+          throw StateError('Reversal records cannot be edited');
+        }
+        final original = await getTransaction(
+          uid,
+          transaction.propertyId,
+          transaction.transactionId,
+        );
+        if (original == null) {
+          throw StateError('Transaction no longer exists');
+        }
+        if (transaction.propertyId != original.propertyId) {
+          throw StateError('Transaction property cannot be changed');
+        }
+        final reversalReference = _collection(uid, original.propertyId).doc();
+        final replacementReference =
+            _collection(uid, transaction.propertyId).doc();
+        final reversal = _reversalPayload(
+          uid,
+          original,
+          'edited',
+          reversalReference.id,
+        );
+        final replacement = _replacementPayload(
+          uid,
+          transaction,
+          replacementReference.id,
+        );
         try {
-          await reference.set(data, SetOptions(merge: true));
+          final batch = _db.batch();
+          batch.set(reversalReference, reversal);
+          batch.set(replacementReference, replacement);
+          await batch.commit();
         } catch (error) {
           if (!OfflineMutationQueue.isRetryableError(error)) rethrow;
           await _mutationQueue.enqueueBatch(<QueuedFirestoreWrite>[
             QueuedFirestoreWrite(
-              path: reference.path,
+              path: reversalReference.path,
               operation: QueuedWriteOperation.set,
-              data: data,
-              merge: true,
+              data: reversal,
+            ),
+            QueuedFirestoreWrite(
+              path: replacementReference.path,
+              operation: QueuedWriteOperation.set,
+              data: replacement,
             ),
           ]);
         }
@@ -256,20 +292,61 @@ class FirestoreTransactionRepository implements TransactionRepository {
     LedgerTransaction transaction,
   ) =>
       guardAsync(() async {
-        final reference =
-            _doc(uid, transaction.propertyId, transaction.transactionId);
+        if (transaction.isReversal) {
+          throw StateError('Reversal records cannot be deleted');
+        }
+        final reversalReference =
+            _collection(uid, transaction.propertyId).doc();
+        final reversal = _reversalPayload(
+          uid,
+          transaction,
+          'deleted',
+          reversalReference.id,
+        );
         try {
-          await reference.delete();
+          await reversalReference.set(reversal);
         } catch (error) {
           if (!OfflineMutationQueue.isRetryableError(error)) rethrow;
           await _mutationQueue.enqueueBatch(<QueuedFirestoreWrite>[
             QueuedFirestoreWrite(
-              path: reference.path,
-              operation: QueuedWriteOperation.delete,
+              path: reversalReference.path,
+              operation: QueuedWriteOperation.set,
+              data: reversal,
             ),
           ]);
         }
       });
+
+  Map<String, dynamic> _reversalPayload(
+    String uid,
+    LedgerTransaction transaction,
+    String reason,
+    String transactionId,
+  ) {
+    return transaction.toJson()
+      ..['transactionId'] = transactionId
+      ..['ownerId'] = uid
+      ..['createdBy'] = uid
+      ..['createdAt'] = DateTime.now().toUtc()
+      ..['isReversal'] = true
+      ..['reversesTransactionId'] = transaction.transactionId
+      ..['reversalReason'] = reason;
+  }
+
+  Map<String, dynamic> _replacementPayload(
+    String uid,
+    LedgerTransaction transaction,
+    String transactionId,
+  ) {
+    return transaction.toJson()
+      ..['transactionId'] = transactionId
+      ..['ownerId'] = uid
+      ..['createdBy'] = uid
+      ..['createdAt'] = DateTime.now().toUtc()
+      ..['isReversal'] = false
+      ..['reversesTransactionId'] = null
+      ..['reversalReason'] = null;
+  }
 
   DocumentReference<Map<String, dynamic>> _doc(
     String uid,

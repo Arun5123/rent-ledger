@@ -37,11 +37,11 @@ abstract final class LedgerCalculator {
       if (at.isBefore(monthStart) || at.isAfter(monthEnd)) continue;
       if (txn.isWaiver) continue;
       if (txn.isIncome) {
-        income += txn.amount;
+        income += txn.ledgerAmount;
         if (txn.type == TransactionType.RENT_PAYMENT)
-          rentCollected += txn.amount;
+          rentCollected += txn.ledgerAmount;
       } else {
-        expenses += txn.amount;
+        expenses += txn.ledgerAmount;
       }
     }
 
@@ -50,7 +50,7 @@ abstract final class LedgerCalculator {
       if (!txn.isIncome || txn.isWaiver) continue;
       final at = txn.recordedAt;
       if (at.isBefore(lastMonthStart) || at.isAfter(lastMonthEnd)) continue;
-      lastMonthIncome += txn.amount;
+      lastMonthIncome += txn.ledgerAmount;
     }
 
     final activeTenants =
@@ -141,9 +141,9 @@ abstract final class LedgerCalculator {
         if (at.isBefore(start) || at.isAfter(end)) continue;
         if (txn.isWaiver) continue;
         if (txn.isIncome) {
-          income += txn.amount;
+          income += txn.ledgerAmount;
         } else {
-          expense += txn.amount;
+          expense += txn.ledgerAmount;
         }
       }
       points.add(
@@ -235,18 +235,18 @@ abstract final class LedgerCalculator {
 
       switch (txn.type) {
         case TransactionType.RENT_PAYMENT:
-          r += txn.amount;
+          r += txn.ledgerAmount;
         case TransactionType.MAINTENANCE_FEE:
-          m += txn.amount;
+          m += txn.ledgerAmount;
         case TransactionType.EB_BILL:
-          e += txn.amount;
+          e += txn.ledgerAmount;
         case TransactionType.WATER_BILL:
-          w += txn.amount;
+          w += txn.ledgerAmount;
         default:
           if (txn.isIncome) {
-            o += txn.amount;
+            o += txn.ledgerAmount;
           } else {
-            x += txn.amount;
+            x += txn.ledgerAmount;
           }
       }
 
@@ -264,18 +264,18 @@ abstract final class LedgerCalculator {
 
       switch (txn.type) {
         case TransactionType.RENT_PAYMENT:
-          rent += txn.amount;
+          rent += txn.ledgerAmount;
         case TransactionType.MAINTENANCE_FEE:
-          maintenance += txn.amount;
+          maintenance += txn.ledgerAmount;
         case TransactionType.EB_BILL:
-          eb += txn.amount;
+          eb += txn.ledgerAmount;
         case TransactionType.WATER_BILL:
-          water += txn.amount;
+          water += txn.ledgerAmount;
         default:
           if (txn.isIncome) {
-            other += txn.amount;
+            other += txn.ledgerAmount;
           } else {
-            expenses += txn.amount;
+            expenses += txn.ledgerAmount;
           }
       }
     }
@@ -307,7 +307,7 @@ abstract final class LedgerCalculator {
               txn.tenantId == tenant.tenantId &&
               (txn.type == TransactionType.RENT_PAYMENT ||
                   txn.type == TransactionType.MAINTENANCE_FEE))
-          .fold<double>(0, (sum, txn) => sum + txn.amount);
+          .fold<double>(0, (sum, txn) => sum + txn.ledgerAmount);
       final due = math.max(0, expected - collected);
       if (due > 0.5) {
         pendingDues += due;

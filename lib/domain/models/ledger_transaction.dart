@@ -32,7 +32,8 @@ class EbDetails {
     DateTime? periodEnd,
     String? meterPhotoUrl,
   }) {
-    final units = (currentReading - previousReading).clamp(0.0, double.infinity);
+    final units =
+        (currentReading - previousReading).clamp(0.0, double.infinity);
     return EbDetails(
       previousReading: previousReading,
       currentReading: currentReading,
@@ -62,7 +63,8 @@ class EbDetails {
     DateTime? periodEnd,
     String? meterPhotoUrl,
   }) {
-    final units = (currentReading - previousReading).clamp(0.0, double.infinity);
+    final units =
+        (currentReading - previousReading).clamp(0.0, double.infinity);
     return EbDetails(
       previousReading: previousReading,
       currentReading: currentReading,
@@ -121,6 +123,9 @@ class LedgerTransaction {
     required this.recordedAt,
     required this.createdBy,
     required this.createdAt,
+    this.isReversal = false,
+    this.reversesTransactionId,
+    this.reversalReason,
   });
 
   final String transactionId;
@@ -150,10 +155,14 @@ class LedgerTransaction {
   final DateTime recordedAt;
   final String createdBy;
   final DateTime createdAt;
+  final bool isReversal;
+  final String? reversesTransactionId;
+  final String? reversalReason;
 
   bool get isIncome => category == TransactionCategory.INCOME;
   bool get isExpense => category == TransactionCategory.EXPENSE;
   double get signedAmount => isIncome ? amount : -amount;
+  double get ledgerAmount => isReversal ? -amount : amount;
 
   bool get isWaiver => type == TransactionType.WAIVER;
 
@@ -161,8 +170,7 @@ class LedgerTransaction {
     String transactionId,
     Map<String, dynamic> json,
   ) {
-    final recorded =
-        JsonUtils.toDateTimeOr(json['recordedAt'], DateTime.now());
+    final recorded = JsonUtils.toDateTimeOr(json['recordedAt'], DateTime.now());
     final type = enumFromName(
       TransactionType.values,
       json['type'],
@@ -172,7 +180,8 @@ class LedgerTransaction {
     return LedgerTransaction(
       transactionId: JsonUtils.toStr(json['transactionId'], transactionId),
       propertyId: JsonUtils.toStr(json['propertyId']),
-      ownerId: JsonUtils.toStr(json['ownerId'], JsonUtils.toStr(json['createdBy'])),
+      ownerId:
+          JsonUtils.toStr(json['ownerId'], JsonUtils.toStr(json['createdBy'])),
       tenantId: JsonUtils.toNullableStr(json['tenantId']),
       tenantName: JsonUtils.toNullableStr(json['tenantName']),
       type: type,
@@ -190,7 +199,7 @@ class LedgerTransaction {
       billingPeriod: JsonUtils.toStr(
         json['billingPeriod'],
         '${recorded.year.toString().padLeft(4, '0')}-'
-            '${recorded.month.toString().padLeft(2, '0')}',
+        '${recorded.month.toString().padLeft(2, '0')}',
       ),
       ebDetails: ebJson == null ? null : EbDetails.fromJson(ebJson),
       expenseCategory: json['expenseCategory'] == null
@@ -201,12 +210,18 @@ class LedgerTransaction {
               ExpenseCategory.OTHER,
             ),
       meterPhotoUrl: JsonUtils.toNullableStr(json['meterPhotoUrl']) ??
-          (ebJson == null ? null : JsonUtils.toNullableStr(ebJson['meterPhotoUrl'])),
+          (ebJson == null
+              ? null
+              : JsonUtils.toNullableStr(ebJson['meterPhotoUrl'])),
       notes: JsonUtils.toNullableStr(json['notes']),
       receiptUrl: JsonUtils.toNullableStr(json['receiptUrl']),
       recordedAt: recorded,
       createdBy: JsonUtils.toStr(json['createdBy']),
       createdAt: JsonUtils.toDateTimeOr(json['createdAt'], recorded),
+      isReversal: json['isReversal'] == true,
+      reversesTransactionId:
+          JsonUtils.toNullableStr(json['reversesTransactionId']),
+      reversalReason: JsonUtils.toNullableStr(json['reversalReason']),
     );
   }
 
@@ -229,6 +244,9 @@ class LedgerTransaction {
         'recordedAt': JsonUtils.fromDateTime(recordedAt),
         'createdBy': createdBy,
         'createdAt': JsonUtils.fromDateTime(createdAt),
+        'isReversal': isReversal,
+        'reversesTransactionId': reversesTransactionId,
+        'reversalReason': reversalReason,
       };
 
   LedgerTransaction copyWith({
@@ -263,9 +281,8 @@ class LedgerTransaction {
         expenseCategory: clearExpenseCategory
             ? null
             : (expenseCategory ?? this.expenseCategory),
-        meterPhotoUrl: clearMeterPhotoUrl
-            ? null
-            : (meterPhotoUrl ?? this.meterPhotoUrl),
+        meterPhotoUrl:
+            clearMeterPhotoUrl ? null : (meterPhotoUrl ?? this.meterPhotoUrl),
         notes: notes ?? this.notes,
         receiptUrl: receiptUrl ?? this.receiptUrl,
         recordedAt: recordedAt ?? this.recordedAt,

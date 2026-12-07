@@ -138,6 +138,9 @@ service cloud.firestore {
         && data.recordedAt is timestamp
         && data.createdBy is string && data.createdBy == request.auth.uid
         && data.createdAt is timestamp
+        && (!data.keys().hasAny(['isReversal']) || data.isReversal is bool)
+        && (!data.keys().hasAny(['reversesTransactionId']) || data.reversesTransactionId == null || data.reversesTransactionId is string)
+        && (!data.keys().hasAny(['reversalReason']) || data.reversalReason == null || (data.reversalReason is string && data.reversalReason.size() <= 32))
         && (!data.keys().hasAny(['tenantId']) || data.tenantId is string)
         && (!data.keys().hasAny(['tenantName']) || (data.tenantName is string && data.tenantName.size() <= 100))
         && (!data.keys().hasAny(['ebDetails']) || data.ebDetails is map)
@@ -195,13 +198,7 @@ service cloud.firestore {
             && validTransaction(request.resource.data)
             && request.resource.data.transactionId == transactionId
             && request.resource.data.propertyId == propertyId;
-          allow update: if isOwner(uid)
-            && validTransaction(request.resource.data)
-            && request.resource.data.transactionId == resource.data.transactionId
-            && request.resource.data.ownerId == resource.data.ownerId
-            && request.resource.data.propertyId == resource.data.propertyId
-            && request.resource.data.createdAt == resource.data.createdAt;
-          allow delete: if isOwner(uid);
+          allow update, delete: if false;
         }
       }
 
