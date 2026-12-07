@@ -62,6 +62,31 @@ const FCM_CONFIG = {
   BATCH_SIZE: 500,
 } as const;
 
+export const RENT_REMINDER_SCHEDULE = '0 6 5,10,15,30 * *';
+export const RENT_REMINDER_TIME_ZONE = 'Asia/Kolkata';
+
+export function getRentReminderDate(date: Date = new Date()): {
+  day: number;
+  period: string;
+} {
+  const parts = new Intl.DateTimeFormat('en-US', {
+    timeZone: RENT_REMINDER_TIME_ZONE,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).formatToParts(date);
+  const values = Object.fromEntries(
+    parts
+      .filter((part) => part.type !== 'literal')
+      .map((part) => [part.type, part.value]),
+  );
+
+  return {
+    day: Number(values.day),
+    period: `${values.year}-${values.month}`,
+  };
+}
+
 /**
  * Result of sending FCM to multiple devices.
  */
@@ -335,9 +360,7 @@ export async function handleRentReminders(): Promise<{
   notificationsSent: number;
 }> {
   const db = admin.firestore();
-  const now = new Date();
-  const reminderDay = now.getDate();
-  const period = `${now.getFullYear()}-${(now.getMonth() + 1).toString().padStart(2, '0')}`;
+  const { day: reminderDay, period } = getRentReminderDate();
 
   console.log(`[FCM] Running rent reminders for day ${reminderDay}, period ${period}`);
 
@@ -384,8 +407,8 @@ export async function handleRentReminders(): Promise<{
  * Runs on the 5th, 10th, 15th, or 30th of each month based on user preference.
  */
 export const fcmRentReminders = functions.pubsub
-  .schedule('0 6 * * 5,10,15,30')
-  .timeZone('Asia/Kolkata')
+  .schedule(RENT_REMINDER_SCHEDULE)
+  .timeZone(RENT_REMINDER_TIME_ZONE)
   .onRun(async () => {
     return handleRentReminders();
   });

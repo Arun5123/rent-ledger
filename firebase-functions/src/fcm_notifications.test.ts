@@ -2,7 +2,12 @@ import {
   DeviceTokenData,
 } from './types';
 import { Timestamp } from 'firebase-admin/firestore';
-import { buildRentReminderMessage } from './fcm_notifications';
+import {
+  buildRentReminderMessage,
+  getRentReminderDate,
+  RENT_REMINDER_SCHEDULE,
+  RENT_REMINDER_TIME_ZONE,
+} from './fcm_notifications';
 
 describe('FCM Notifications', () => {
   describe('DeviceTokenData interface', () => {
@@ -50,6 +55,19 @@ describe('FCM Notifications', () => {
         total_due: '18500.00',
       }));
       expect(Object.values(message.data).every((value) => typeof value === 'string')).toBe(true);
+    });
+  });
+
+  describe('rent reminder scheduler', () => {
+    it('runs at 06:00 IST on supported reminder days', () => {
+      expect(RENT_REMINDER_SCHEDULE).toBe('0 6 5,10,15,30 * *');
+      expect(RENT_REMINDER_TIME_ZONE).toBe('Asia/Kolkata');
+    });
+
+    it('uses the India date when deriving the reminder period', () => {
+      const result = getRentReminderDate(new Date('2026-01-31T23:00:00.000Z'));
+
+      expect(result).toEqual({ day: 1, period: '2026-02' });
     });
   });
 
