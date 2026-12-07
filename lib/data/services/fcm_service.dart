@@ -1,8 +1,10 @@
+import 'dart:async';
+import 'dart:convert';
+
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:http/http.dart' as http;
-import 'dart:convert';
 import 'package:flutter/foundation.dart'
     show kIsWeb, defaultTargetPlatform, TargetPlatform, debugPrint;
 
@@ -11,14 +13,24 @@ import 'package:flutter/foundation.dart'
 /// Handles token registration, refresh, and cleanup on the Firestore
 /// `users/{uid}/devices` collection.
 final class FcmService {
-  FcmService({FirebaseFirestore? firestore, FirebaseMessaging? messaging})
-      : _firestore = firestore ?? FirebaseFirestore.instance,
-        _messaging = messaging ?? FirebaseMessaging.instance;
+  FcmService({
+    FirebaseFirestore? firestore,
+    FirebaseMessaging? messaging,
+    FirebaseAuth? auth,
+  })  : _firestore = firestore ?? FirebaseFirestore.instance,
+        _messaging = messaging ?? FirebaseMessaging.instance,
+        _auth = auth ?? FirebaseAuth.instance;
 
   final FirebaseFirestore _firestore;
   final FirebaseMessaging _messaging;
+  final FirebaseAuth _auth;
 
   bool _initialized = false;
+  bool _notificationsEnabled = false;
+  String? _activeUid;
+  final Map<String, String> _registeredTokens = {};
+  StreamSubscription<User?>? _authSubscription;
+  Future<void> _authChangeQueue = Future<void>.value();
 
   /// Initializes FCM and requests permission on iOS.
   /// Safe to call multiple times; only the first call does anything.
@@ -34,24 +46,24 @@ final class FcmService {
     final enabled =
         settings.authorizationStatus == AuthorizationStatus.authorized ||
             settings.authorizationStatus == AuthorizationStatus.provisional;
+    _notificationsEnabled = enabled;
 
-    if (enabled) {
-      await _registerToken();
-      _setupTokenRefreshListener();
-    }
+    if (enabled) await _registerToken(_auth.currentUser?.uid);
+
+    _setupAuthStateListener();
+    if (enabled) _setupTokenRefreshListener();
 
     _initialized = true;
   }
 
   /// Registers the current device's FCM token with Firestore.
-  Future<void> _registerToken() async {
+  Future<void> _registerToken(String? uid) async {
     final token = await _messaging.getToken();
-    if (token == null) return;
-
-    final uid = FirebaseAuth.instance.currentUser?.uid;
-    if (uid == null) return;
+    if (token == null || uid == null) return;
 
     await _upsertToken(uid, token);
+    _activeUid = uid;
+    _registeredTokens[uid] = token;
   }
 
   /// Updates or creates the token document.
@@ -92,29 +104,35 @@ final class FcmService {
   /// Removes this device's token from Firestore.
   /// Called when the user logs out or disables notifications.
   Future<void> unregisterToken() async {
-    final token = await _messaging.getToken();
-    if (token == null) return;
+    await _unregisterTokenForUid(_auth.currentUser?.uid);
+  }
 
-    final uid = FirebaseAuth.instance.currentUser?.uid;
+  Future<void> _unregisterTokenForUid(String? uid) async {
     if (uid == null) return;
+
+    final token = _registeredTokens[uid] ?? await _messaging.getToken();
+    if (token == null) {
+      _registeredTokens.remove(uid);
+      if (_activeUid == uid) _activeUid = null;
+      return;
+    }
 
     final query = await _firestore
         .collection('users')
         .doc(uid)
         .collection('devices')
         .where('token', isEqualTo: token)
-        .limit(1)
         .get();
 
-    if (query.docs.isNotEmpty) {
-      await query.docs.first.reference.delete();
-    }
+    await Future.wait(query.docs.map((doc) => doc.reference.delete()));
+    _registeredTokens.remove(uid);
+    if (_activeUid == uid) _activeUid = null;
   }
 
   /// Deletes all device tokens for the current user.
   /// Used during account deletion.
   Future<void> deleteAllTokens() async {
-    final uid = FirebaseAuth.instance.currentUser?.uid;
+    final uid = _auth.currentUser?.uid;
     if (uid == null) return;
 
     final batch = _firestore.batch();
@@ -131,6 +149,8 @@ final class FcmService {
     if (devices.docs.isNotEmpty) {
       await batch.commit();
     }
+    _registeredTokens.remove(uid);
+    if (_activeUid == uid) _activeUid = null;
   }
 
   /// Sends an immediate rent reminder notification via Cloud Functions.
@@ -141,11 +161,11 @@ final class FcmService {
     required double amount,
     String? period,
   }) async {
-    final uid = FirebaseAuth.instance.currentUser?.uid;
+    final uid = _auth.currentUser?.uid;
     if (uid == null) return false;
 
     try {
-      final idToken = await FirebaseAuth.instance.currentUser?.getIdToken();
+      final idToken = await _auth.currentUser?.getIdToken();
       if (idToken == null) return false;
 
       final url = Uri.parse(
@@ -189,11 +209,11 @@ final class FcmService {
     required double amount,
     String? period,
   }) async {
-    final uid = FirebaseAuth.instance.currentUser?.uid;
+    final uid = _auth.currentUser?.uid;
     if (uid == null) return 0;
 
     try {
-      final idToken = await FirebaseAuth.instance.currentUser?.getIdToken();
+      final idToken = await _auth.currentUser?.getIdToken();
       if (idToken == null) return 0;
 
       final url = Uri.parse(
@@ -233,11 +253,47 @@ final class FcmService {
   /// Sets up listener for token refresh events.
   void _setupTokenRefreshListener() {
     _messaging.onTokenRefresh.listen((token) async {
-      final uid = FirebaseAuth.instance.currentUser?.uid;
+      final uid = _auth.currentUser?.uid;
       if (uid == null) return;
 
+      final previousToken = _registeredTokens[uid];
+      if (previousToken != null && previousToken != token) {
+        await _deleteTokenDocument(uid, previousToken);
+      }
       await _upsertToken(uid, token);
+      _activeUid = uid;
+      _registeredTokens[uid] = token;
     });
+  }
+
+  void _setupAuthStateListener() {
+    _authSubscription ??= _auth.authStateChanges().listen((user) {
+      _authChangeQueue = _authChangeQueue
+          .then((_) => _syncAuthUser(user))
+          .catchError((error, stackTrace) {
+        debugPrint('Failed to sync FCM account state: $error');
+      });
+    });
+  }
+
+  Future<void> _syncAuthUser(User? user) async {
+    final uid = user?.uid;
+    if (_activeUid != null && _activeUid != uid) {
+      await _unregisterTokenForUid(_activeUid);
+    }
+    if (uid != null && _initialized && _notificationsEnabled) {
+      await _registerToken(uid);
+    }
+  }
+
+  Future<void> _deleteTokenDocument(String uid, String token) async {
+    final query = await _firestore
+        .collection('users')
+        .doc(uid)
+        .collection('devices')
+        .where('token', isEqualTo: token)
+        .get();
+    await Future.wait(query.docs.map((doc) => doc.reference.delete()));
   }
 
   /// Checks if FCM is available (not on web).
