@@ -201,9 +201,9 @@ void main() {
       expect(dashboard.duesByTenant.isEmpty, isTrue);
     });
 
-    test('surfaces dues carried over from previous months', () {
+    test('late payment applied to oldest month clears previous month', () {
       // Lease started in September; reference date is mid-October.
-      final overdueTenant = Tenant(
+      final lateTenant = Tenant(
         tenantId: 't1',
         propertyId: 'p1',
         ownerId: 'u1',
@@ -215,8 +215,9 @@ void main() {
         updatedAt: now,
       );
 
-      // Only October's rent was paid; September is still pending.
-      final octPayment = LedgerTransaction(
+      // Tenant pays 16000 with October billing period.
+      // With oldest-first allocation, this clears September, leaving October pending.
+      final payment = LedgerTransaction(
         transactionId: 'tx_oct',
         propertyId: 'p1',
         ownerId: 'u1',
@@ -231,9 +232,9 @@ void main() {
       );
 
       final due = LedgerCalculator.dueForTenant(
-        tenant: overdueTenant,
+        tenant: lateTenant,
         property: property,
-        transactions: [octPayment],
+        transactions: [payment],
         month: now,
       );
 
@@ -242,12 +243,13 @@ void main() {
       expect(due.monthlyRent, 16000.0);
       expect(due.expectedAmount, 32000.0);
       expect(due.paidAmount, 16000.0);
-      expect(due.duePeriods, <String>['2026-09']);
+      // September cleared, October pending (oldest-first allocation)
+      expect(due.duePeriods, <String>['2026-10']);
 
       final dashboard = LedgerCalculator.buildDashboard(
         properties: [property],
-        tenants: [overdueTenant],
-        transactions: [octPayment],
+        tenants: [lateTenant],
+        transactions: [payment],
         now: now,
       );
 
@@ -256,7 +258,7 @@ void main() {
       expect(dashboard.duesByTenant.length, 1);
     });
 
-    test('clears a past month when paid with a matching billing period', () {
+    test('clears a past month when billing period matches unpaid month', () {
       final overdueTenant = Tenant(
         tenantId: 't1',
         propertyId: 'p1',
@@ -507,6 +509,144 @@ void main() {
         month: now,
       );
 
+      expect(due, isNull);
+    });
+
+    test('late payment covering multiple months clears oldest first', () {
+      // Tenant has 2 months of dues (September and October), each 16000.
+      final lateTenant = Tenant(
+        tenantId: 't1',
+        propertyId: 'p1',
+        ownerId: 'u1',
+        name: 'John Doe',
+        phone: '9876543210',
+        leaseStartDate: DateTime(2026, 9, 1),
+        status: TenantStatus.ACTIVE,
+        createdAt: now,
+        updatedAt: now,
+      );
+
+      // Tenant pays 32000 (2 months) in October, all as one payment
+      // with October billing period. This should clear both months.
+      final earlyPayment = LedgerTransaction(
+        transactionId: 'tx_early',
+        propertyId: 'p1',
+        ownerId: 'u1',
+        tenantId: 't1',
+        type: TransactionType.RENT_PAYMENT,
+        category: TransactionCategory.INCOME,
+        amount: 32000, // Covers 2 months
+        billingPeriod: '2026-10', // Late payment - should still go to September first
+        recordedAt: DateTime(2026, 10, 20),
+        createdBy: 'u1',
+        createdAt: now,
+      );
+
+      final due = LedgerCalculator.dueForTenant(
+        tenant: lateTenant,
+        property: property,
+        transactions: [earlyPayment],
+        month: now,
+      );
+
+      // Payment of 32000 should clear both months
+      expect(due, isNull);
+    });
+
+    test('payment exceeding single period clears oldest first', () {
+      // Tenant owes September (16000) and October (16000)
+      final tenantWithDues = Tenant(
+        tenantId: 't1',
+        propertyId: 'p1',
+        ownerId: 'u1',
+        name: 'Jane Doe',
+        phone: '9876543210',
+        leaseStartDate: DateTime(2026, 9, 1),
+        status: TenantStatus.ACTIVE,
+        createdAt: now,
+        updatedAt: now,
+      );
+
+      // 20000 payment - should clear September (16000) + 4000 of October
+      final partialCoverPayment = LedgerTransaction(
+        transactionId: 'tx_partial_cover',
+        propertyId: 'p1',
+        ownerId: 'u1',
+        tenantId: 't1',
+        type: TransactionType.RENT_PAYMENT,
+        category: TransactionCategory.INCOME,
+        amount: 20000, // More than one month
+        billingPeriod: '2026-10',
+        recordedAt: DateTime(2026, 10, 15),
+        createdBy: 'u1',
+        createdAt: now,
+      );
+
+      final due = LedgerCalculator.dueForTenant(
+        tenant: tenantWithDues,
+        property: property,
+        transactions: [partialCoverPayment],
+        month: now,
+      );
+
+      expect(due, isNotNull);
+      // Total expected 32000, paid 20000, due 12000
+      expect(due!.dueAmount, 12000.0);
+      // September should be cleared (oldest), October has 12000 remaining
+      expect(due.duePeriods, <String>['2026-10']);
+    });
+
+    test('multiple payments clear months in oldest-first order', () {
+      // Tenant owes September (16000) and October (16000)
+      final tenantWithDues = Tenant(
+        tenantId: 't1',
+        propertyId: 'p1',
+        ownerId: 'u1',
+        name: 'Bob Smith',
+        phone: '9876543210',
+        leaseStartDate: DateTime(2026, 9, 1),
+        status: TenantStatus.ACTIVE,
+        createdAt: now,
+        updatedAt: now,
+      );
+
+      // Two payments: first 10000, second 22000 = 32000 total
+      final firstPayment = LedgerTransaction(
+        transactionId: 'tx_1',
+        propertyId: 'p1',
+        ownerId: 'u1',
+        tenantId: 't1',
+        type: TransactionType.RENT_PAYMENT,
+        category: TransactionCategory.INCOME,
+        amount: 10000,
+        billingPeriod: '2026-09',
+        recordedAt: DateTime(2026, 9, 25),
+        createdBy: 'u1',
+        createdAt: now,
+      );
+
+      final secondPayment = LedgerTransaction(
+        transactionId: 'tx_2',
+        propertyId: 'p1',
+        ownerId: 'u1',
+        tenantId: 't1',
+        type: TransactionType.RENT_PAYMENT,
+        category: TransactionCategory.INCOME,
+        amount: 22000,
+        billingPeriod: '2026-10',
+        recordedAt: DateTime(2026, 10, 10),
+        createdBy: 'u1',
+        createdAt: now,
+      );
+
+      final due = LedgerCalculator.dueForTenant(
+        tenant: tenantWithDues,
+        property: property,
+        transactions: [firstPayment, secondPayment],
+        month: now,
+      );
+
+      // Both payments should clear both months
       expect(due, isNull);
     });
   });

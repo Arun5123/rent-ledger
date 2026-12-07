@@ -8,6 +8,15 @@ import '../models/property.dart';
 import '../models/report.dart';
 import '../models/tenant.dart';
 
+/// Represents expected vs paid for a single billing period.
+class _PeriodBalance {
+  _PeriodBalance(this.period, this.expected);
+  final String period;
+  double expected;
+  double paid = 0.0;
+  double get due => math.max(0.0, expected - paid);
+}
+
 /// Calculates outstanding rent, maintenance and electricity dues.
 ///
 /// This service is pure so dashboard views, reminders and detail screens use
@@ -71,62 +80,76 @@ abstract final class DueCalculator {
             ? property.fixedEbAmount
             : 0.0;
 
-    final byPeriod = <String, List<LedgerTransaction>>{};
-    for (final txn in transactions) {
-      if (txn.tenantId != tenant.tenantId || txn.recordedAt.isAfter(refEnd)) {
-        continue;
-      }
-      final period = txn.billingPeriod.isNotEmpty
-          ? txn.billingPeriod
-          : Formatters.periodKey(txn.recordedAt);
-      if (period.compareTo(Formatters.periodKey(refStart)) > 0) continue;
-      byPeriod.putIfAbsent(period, () => <LedgerTransaction>[]).add(txn);
-    }
-
-    var totalDue = 0.0;
-    var totalExpected = 0.0;
-    var totalPaid = 0.0;
-    final duePeriods = <String>[];
+    // Build period balances for all months from lease start to reference month.
+    final periodBalances = <_PeriodBalance>[];
     var cursor = leaseStart;
     while (!cursor.isAfter(refStart)) {
       final period = Formatters.periodKey(cursor);
-      final start = Formatters.monthStart(cursor);
-      final end = Formatters.monthEnd(cursor);
+      periodBalances.add(_PeriodBalance(period, rent + maintenance));
+      cursor = DateTime(cursor.year, cursor.month + 1);
+    }
+
+    // First pass: calculate expected amounts per period based on EB bills and waivers.
+    for (final period in periodBalances) {
       var ebRaised = 0.0;
-      var paid = 0.0;
       var waived = 0.0;
-      for (final txn in (byPeriod[period] ?? const <LedgerTransaction>[])) {
-        final recordedInMonth =
-            !txn.recordedAt.isBefore(start) && !txn.recordedAt.isAfter(end);
-        final matchesBilling =
-            txn.billingPeriod.isNotEmpty && txn.billingPeriod == period;
-        if (!recordedInMonth && !matchesBilling) continue;
+      for (final txn in transactions) {
+        if (txn.tenantId != tenant.tenantId) continue;
+        if (txn.recordedAt.isAfter(refEnd)) continue;
+        if (txn.billingPeriod != period.period) continue;
+
         if (txn.isWaiver) {
           waived += txn.ledgerAmount;
-          continue;
-        }
-        if (txn.type == TransactionType.EB_BILL && txn.isIncome) {
+        } else if (txn.type == TransactionType.EB_BILL && txn.isIncome) {
           ebRaised += txn.ledgerAmount;
-        }
-        if ((txn.type == TransactionType.RENT_PAYMENT ||
-                txn.type == TransactionType.MAINTENANCE_FEE ||
-                txn.type == TransactionType.EB_BILL) &&
-            txn.isIncome) {
-          paid += txn.ledgerAmount;
         }
       }
 
       final expectedEb = fixedEb > 0 ? fixedEb : ebRaised;
-      final expectedMonth =
-          math.max(0.0, rent + maintenance + expectedEb - waived);
-      final monthDue = math.max(0.0, expectedMonth - paid);
-      totalExpected += expectedMonth;
-      totalPaid += paid;
-      if (monthDue > 0.5) {
-        totalDue += monthDue;
-        duePeriods.add(period);
+      period.expected = math.max(0.0, period.expected + expectedEb - waived);
+    }
+
+    // Collect all income transactions (rent, maintenance, EB) to be allocated.
+    final incomeTxns = transactions.where((txn) {
+      if (txn.tenantId != tenant.tenantId) return false;
+      if (txn.recordedAt.isAfter(refEnd)) return false;
+      if (txn.isReversal) return false;
+      if (!txn.isIncome) return false;
+      final type = txn.type;
+      return type == TransactionType.RENT_PAYMENT ||
+          type == TransactionType.MAINTENANCE_FEE ||
+          (type == TransactionType.EB_BILL && txn.isIncome);
+    }).toList()
+      ..sort((a, b) => a.recordedAt.compareTo(b.recordedAt));
+
+    // Second pass: allocate payments to oldest periods first.
+    // This ensures late payments are applied against the oldest unpaid months.
+    for (final txn in incomeTxns) {
+      var amount = txn.ledgerAmount;
+      // Apply payment to oldest unpaid periods first.
+      for (final period in periodBalances) {
+        if (amount <= 0) break;
+        if (period.due > 0) {
+          final toApply = math.min(amount, period.due);
+          period.paid += toApply;
+          amount -= toApply;
+        }
       }
-      cursor = DateTime(cursor.year, cursor.month + 1);
+    }
+
+    final duePeriods = <String>[];
+    var totalDue = 0.0;
+    var totalExpected = 0.0;
+    var totalPaid = 0.0;
+
+    for (final period in periodBalances) {
+      final periodDue = period.due;
+      totalExpected += period.expected;
+      totalPaid += period.paid;
+      if (periodDue > 0.5) {
+        totalDue += periodDue;
+        duePeriods.add(period.period);
+      }
     }
 
     if (totalDue <= 0.5) return null;
