@@ -206,6 +206,75 @@ describe("Firestore Security Rules", () => {
         })
       ).rejects.toThrow();
     });
+
+    it("allows a reversal only when it matches an existing ordinary transaction", async () => {
+      const user = testEnv.authenticatedContext("user-123");
+      const db = user.firestore();
+      const original = db.collection("users/user-123/properties/prop-1/transactions").doc("original");
+      const reversal = db.collection("users/user-123/properties/prop-1/transactions").doc("reversal");
+      const originalData = {
+        transactionId: "original",
+        propertyId: "prop-1",
+        ownerId: "user-123",
+        type: "RENT_PAYMENT",
+        category: "INCOME",
+        amount: 10000,
+        paymentMethod: "UPI",
+        billingPeriod: "2024-01",
+        recordedAt: new Date(),
+        createdBy: "user-123",
+        createdAt: new Date(),
+      };
+      await original.set(originalData);
+
+      await expect(reversal.set({
+        ...originalData,
+        transactionId: "reversal",
+        isReversal: true,
+        reversesTransactionId: "original",
+        reversalReason: "deleted",
+        createdAt: new Date(),
+      })).resolves.toBeUndefined();
+    });
+
+    it("denies a forged reversal and direct mutation of an existing transaction", async () => {
+      const user = testEnv.authenticatedContext("user-123");
+      const db = user.firestore();
+      const original = db.collection("users/user-123/properties/prop-1/transactions").doc("original");
+      await original.set({
+        transactionId: "original",
+        propertyId: "prop-1",
+        ownerId: "user-123",
+        type: "RENT_PAYMENT",
+        category: "INCOME",
+        amount: 10000,
+        paymentMethod: "UPI",
+        billingPeriod: "2024-01",
+        recordedAt: new Date(),
+        createdBy: "user-123",
+        createdAt: new Date(),
+      });
+
+      await expect(db.collection("users/user-123/properties/prop-1/transactions").doc("forged").set({
+        transactionId: "forged",
+        propertyId: "prop-1",
+        ownerId: "user-123",
+        type: "RENT_PAYMENT",
+        category: "INCOME",
+        amount: 1,
+        paymentMethod: "UPI",
+        billingPeriod: "2024-01",
+        recordedAt: new Date(),
+        createdBy: "user-123",
+        createdAt: new Date(),
+        isReversal: true,
+        reversesTransactionId: "original",
+        reversalReason: "deleted",
+      })).rejects.toThrow();
+
+      await expect(original.update({ amount: 1 })).rejects.toThrow();
+      await expect(original.delete()).rejects.toThrow();
+    });
   });
 
   describe("Monthly Ledgers", () => {

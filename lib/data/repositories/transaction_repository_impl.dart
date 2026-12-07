@@ -174,6 +174,11 @@ class FirestoreTransactionRepository implements TransactionRepository {
     LedgerTransaction transaction,
   ) =>
       guardAsync(() async {
+        if (transaction.isReversal ||
+            transaction.reversesTransactionId != null ||
+            transaction.reversalReason != null) {
+          throw StateError('Reversal records must be created by the repository');
+        }
         final reference = _collection(uid, transaction.propertyId).doc();
         final payload = transaction.toJson()
           ..['transactionId'] = reference.id
@@ -244,7 +249,7 @@ class FirestoreTransactionRepository implements TransactionRepository {
           transaction.propertyId,
           transaction.transactionId,
         );
-        if (original == null) {
+        if (original == null || original.isReversal) {
           throw StateError('Transaction no longer exists');
         }
         if (transaction.propertyId != original.propertyId) {
@@ -292,14 +297,24 @@ class FirestoreTransactionRepository implements TransactionRepository {
     LedgerTransaction transaction,
   ) =>
       guardAsync(() async {
-        if (transaction.isReversal) {
+        if (transaction.isReversal ||
+            transaction.reversesTransactionId != null ||
+            transaction.reversalReason != null) {
           throw StateError('Reversal records cannot be deleted');
         }
+        final original = await getTransaction(
+          uid,
+          transaction.propertyId,
+          transaction.transactionId,
+        );
+        if (original == null || original.isReversal) {
+          throw StateError('Transaction no longer exists');
+        }
         final reversalReference =
-            _collection(uid, transaction.propertyId).doc();
+            _collection(uid, original.propertyId).doc();
         final reversal = _reversalPayload(
           uid,
-          transaction,
+          original,
           'deleted',
           reversalReference.id,
         );

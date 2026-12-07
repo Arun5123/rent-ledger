@@ -149,6 +149,21 @@ service cloud.firestore {
         && (data.receiptUrl == null || validUrl(data.receiptUrl));
     }
 
+    function validReversal(data, uid, propertyId) {
+      return data.keys().hasAny(['isReversal'])
+        && data.isReversal == true
+        && data.reversesTransactionId is string
+        && data.reversalReason in ['deleted', 'edited']
+        && exists(/databases/$(database)/documents/users/$(uid)/properties/$(propertyId)/transactions/$(data.reversesTransactionId))
+        && (!get(/databases/$(database)/documents/users/$(uid)/properties/$(propertyId)/transactions/$(data.reversesTransactionId)).data.keys().hasAny(['isReversal'])
+          || get(/databases/$(database)/documents/users/$(uid)/properties/$(propertyId)/transactions/$(data.reversesTransactionId)).data.isReversal != true)
+        && data.amount == get(/databases/$(database)/documents/users/$(uid)/properties/$(propertyId)/transactions/$(data.reversesTransactionId)).data.amount
+        && data.type == get(/databases/$(database)/documents/users/$(uid)/properties/$(propertyId)/transactions/$(data.reversesTransactionId)).data.type
+        && data.category == get(/databases/$(database)/documents/users/$(uid)/properties/$(propertyId)/transactions/$(data.reversesTransactionId)).data.category
+        && data.paymentMethod == get(/databases/$(database)/documents/users/$(uid)/properties/$(propertyId)/transactions/$(data.reversesTransactionId)).data.paymentMethod
+        && data.billingPeriod == get(/databases/$(database)/documents/users/$(uid)/properties/$(propertyId)/transactions/$(data.reversesTransactionId)).data.billingPeriod;
+    }
+
     // ------------------------------------------------------------- user
     match /users/{uid} {
       allow read: if isOwner(uid);
@@ -196,14 +211,11 @@ service cloud.firestore {
           allow create: if isOwner(uid)
             && validTransaction(request.resource.data)
             && request.resource.data.transactionId == transactionId
-            && request.resource.data.propertyId == propertyId;
-          allow update: if isOwner(uid)
-            && validTransaction(request.resource.data)
-            && request.resource.data.transactionId == resource.data.transactionId
-            && request.resource.data.ownerId == resource.data.ownerId
-            && request.resource.data.propertyId == resource.data.propertyId
-            && request.resource.data.createdAt == resource.data.createdAt;
-          allow delete: if isOwner(uid);
+            && request.resource.data.propertyId == propertyId
+            && (!request.resource.data.keys().hasAny(['isReversal'])
+              || request.resource.data.isReversal == false
+              || validReversal(request.resource.data, uid, propertyId));
+          allow update, delete: if false;
         }
       }
 

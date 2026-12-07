@@ -141,13 +141,28 @@ service cloud.firestore {
         && (!data.keys().hasAny(['isReversal']) || data.isReversal is bool)
         && (!data.keys().hasAny(['reversesTransactionId']) || data.reversesTransactionId == null || data.reversesTransactionId is string)
         && (!data.keys().hasAny(['reversalReason']) || data.reversalReason == null || (data.reversalReason is string && data.reversalReason.size() <= 32))
-        && (!data.keys().hasAny(['tenantId']) || data.tenantId is string)
-        && (!data.keys().hasAny(['tenantName']) || (data.tenantName is string && data.tenantName.size() <= 100))
-        && (!data.keys().hasAny(['ebDetails']) || data.ebDetails is map)
-        && (!data.keys().hasAny(['expenseCategory']) || data.expenseCategory is string)
+        && (!data.keys().hasAny(['tenantId']) || data.tenantId == null || data.tenantId is string)
+        && (!data.keys().hasAny(['tenantName']) || data.tenantName == null || (data.tenantName is string && data.tenantName.size() <= 100))
+        && (!data.keys().hasAny(['ebDetails']) || data.ebDetails == null || data.ebDetails is map)
+        && (!data.keys().hasAny(['expenseCategory']) || data.expenseCategory == null || data.expenseCategory is string)
         && (!data.keys().hasAny(['meterPhotoUrl']) || validUrl(data.meterPhotoUrl))
         && (!data.keys().hasAny(['notes']) || validNotes(data.notes))
         && (!data.keys().hasAny(['receiptUrl']) || validUrl(data.receiptUrl));
+    }
+
+    function validReversal(data, uid, propertyId) {
+      return data.keys().hasAny(['isReversal'])
+        && data.isReversal == true
+        && data.reversesTransactionId is string
+        && data.reversalReason in ['deleted', 'edited']
+        && exists(/databases/$(database)/documents/users/$(uid)/properties/$(propertyId)/transactions/$(data.reversesTransactionId))
+        && (!get(/databases/$(database)/documents/users/$(uid)/properties/$(propertyId)/transactions/$(data.reversesTransactionId)).data.keys().hasAny(['isReversal'])
+          || get(/databases/$(database)/documents/users/$(uid)/properties/$(propertyId)/transactions/$(data.reversesTransactionId)).data.isReversal != true)
+        && data.amount == get(/databases/$(database)/documents/users/$(uid)/properties/$(propertyId)/transactions/$(data.reversesTransactionId)).data.amount
+        && data.type == get(/databases/$(database)/documents/users/$(uid)/properties/$(propertyId)/transactions/$(data.reversesTransactionId)).data.type
+        && data.category == get(/databases/$(database)/documents/users/$(uid)/properties/$(propertyId)/transactions/$(data.reversesTransactionId)).data.category
+        && data.paymentMethod == get(/databases/$(database)/documents/users/$(uid)/properties/$(propertyId)/transactions/$(data.reversesTransactionId)).data.paymentMethod
+        && data.billingPeriod == get(/databases/$(database)/documents/users/$(uid)/properties/$(propertyId)/transactions/$(data.reversesTransactionId)).data.billingPeriod;
     }
 
     // ------------------------------------------------------------- user
@@ -197,7 +212,10 @@ service cloud.firestore {
           allow create: if isOwner(uid)
             && validTransaction(request.resource.data)
             && request.resource.data.transactionId == transactionId
-            && request.resource.data.propertyId == propertyId;
+            && request.resource.data.propertyId == propertyId
+            && (!request.resource.data.keys().hasAny(['isReversal'])
+              || request.resource.data.isReversal == false
+              || validReversal(request.resource.data, uid, propertyId));
           allow update, delete: if false;
         }
       }

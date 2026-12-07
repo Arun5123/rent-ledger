@@ -38,4 +38,12 @@ void main() {
   test('ordinary transactions retain their positive ledger contribution', () {
     expect(transaction().ledgerAmount, 15000);
   });
+
+  test('copyWith cannot turn an ordinary transaction into an audit record', () {
+    final edited = transaction().copyWith(amount: 16000);
+
+    expect(edited.isReversal, isFalse);
+    expect(edited.reversesTransactionId, isNull);
+    expect(edited.reversalReason, isNull);
+  });
 }
