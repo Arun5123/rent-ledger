@@ -4,6 +4,7 @@ import '../data/services/notification_service.dart';
 import '../data/services/fcm_service.dart';
 import 'app_providers.dart';
 import 'auth_providers.dart';
+import 'tenant_providers.dart';
 import 'transaction_providers.dart';
 
 /// The shared local-notifications service.
@@ -33,6 +34,13 @@ final dueReminderSchedulerProvider = FutureProvider<void>((ref) async {
   await service.scheduleReminders(
     enabled: enabled,
     reminderDay: day,
+    dues: dues,
+  );
+
+  // Also schedule tenant-specific overdue reminders
+  final tenants = ref.watch(allTenantsProvider).valueOrNull ?? const [];
+  await service.scheduleTenantOverdueReminders(
+    tenants: tenants,
     dues: dues,
   );
 });

@@ -80,7 +80,8 @@ void main() {
 
       final parsed = Tenant.fromJson('t1', jsonLegacy);
       expect(parsed.documents.length, 1);
-      expect(parsed.documents.first.url, 'https://res.cloudinary.com/demo/image/upload/id.jpg');
+      expect(parsed.documents.first.url,
+          'https://res.cloudinary.com/demo/image/upload/id.jpg');
       expect(parsed.documents.first.name, 'ID Proof');
 
       final withNewDoc = parsed.copyWith(
@@ -102,48 +103,147 @@ void main() {
       expect(exportedJson['documents'], isA<List>());
       expect((exportedJson['documents'] as List).length, 2);
     });
-  test('fromJson tolerates missing optional fields (read-side migration)', () {
-    final legacy = {
-      'tenantId': 't1',
-      'propertyId': 'p1',
-      'ownerId': 'u1',
-      'name': 'Ravi',
-      'phone': '9999999999',
-      'advanceDepositAmount': 10000,
-      'status': 'ACTIVE',
-      'createdAt': '2026-01-01T00:00:00.000',
-      // rentOverride, maintenanceOverride, email, leaseEndDate, documents all absent
-    };
 
-    final parsed = Tenant.fromJson('t1', legacy);
+    test('fromJson tolerates missing optional fields (read-side migration)', () {
+      final legacy = {
+        'tenantId': 't1',
+        'propertyId': 'p1',
+        'ownerId': 'u1',
+        'name': 'Ravi',
+        'phone': '9999999999',
+        'advanceDepositAmount': 10000,
+        'status': 'ACTIVE',
+        'createdAt': '2026-01-01T00:00:00.000',
+      };
 
-    expect(parsed.name, 'Ravi');
-    expect(parsed.email, isNull);
-    expect(parsed.rentOverride, isNull);
-    expect(parsed.maintenanceOverride, isNull);
-    expect(parsed.leaseEndDate, isNull);
-    expect(parsed.documents, isEmpty);
-    expect(parsed.advanceDepositAmount, 10000);
-    expect(parsed.status, TenantStatus.ACTIVE);
+      final parsed = Tenant.fromJson('t1', legacy);
 
-  });
+      expect(parsed.name, 'Ravi');
+      expect(parsed.email, isNull);
+      expect(parsed.rentOverride, isNull);
+      expect(parsed.maintenanceOverride, isNull);
+      expect(parsed.leaseEndDate, isNull);
+      expect(parsed.documents, isEmpty);
+      expect(parsed.advanceDepositAmount, 10000);
+      expect(parsed.status, TenantStatus.ACTIVE);
+      expect(parsed.reminderDay, 0);
+    });
 
-  test('fromJson tolerates unknown enum name (read-side migration)', () {
-    final legacy = {
-      'tenantId': 't1',
-      'propertyId': 'p1',
-      'ownerId': 'u1',
-      'name': 'Ravi',
-      'phone': '9999999999',
-      'advanceDepositAmount': 10000,
-      'status': 'FUTURE_STATUS_THAT_DOES_NOT_EXIST',
-      'createdAt': '2026-01-01T00:00:00.000',
-    };
+    test('fromJson tolerates unknown enum name (read-side migration)', () {
+      final legacy = {
+        'tenantId': 't1',
+        'propertyId': 'p1',
+        'ownerId': 'u1',
+        'name': 'Ravi',
+        'phone': '9999999999',
+        'advanceDepositAmount': 10000,
+        'status': 'FUTURE_STATUS_THAT_DOES_NOT_EXIST',
+        'createdAt': '2026-01-01T00:00:00.000',
+      };
 
-    final parsed = Tenant.fromJson('t1', legacy);
-    expect(parsed.status, TenantStatus.ACTIVE);
+      final parsed = Tenant.fromJson('t1', legacy);
+      expect(parsed.status, TenantStatus.ACTIVE);
+    });
 
-  });
+    test('reminderDay defaults to 0 (reminders disabled)', () {
+      final tenantDefault = Tenant(
+        tenantId: 't1',
+        propertyId: 'p1',
+        ownerId: 'u1',
+        name: 'Ravi',
+        phone: '9999999999',
+        leaseStartDate: DateTime(2026, 1, 1),
+        createdAt: DateTime(2026, 1, 1),
+        updatedAt: DateTime(2026, 1, 1),
+      );
+
+      expect(tenantDefault.reminderDay, 0);
+      expect(tenantDefault.hasReminder, isFalse);
+    });
+
+    test('reminderDay can be set via constructor', () {
+      final tenantWithReminder = Tenant(
+        tenantId: 't1',
+        propertyId: 'p1',
+        ownerId: 'u1',
+        name: 'Ravi',
+        phone: '9999999999',
+        leaseStartDate: DateTime(2026, 1, 1),
+        reminderDay: 5,
+        createdAt: DateTime(2026, 1, 1),
+        updatedAt: DateTime(2026, 1, 1),
+      );
+
+      expect(tenantWithReminder.reminderDay, 5);
+      expect(tenantWithReminder.hasReminder, isTrue);
+    });
+
+    test('can update reminderDay via copyWith', () {
+      final updated = Tenant(
+        tenantId: 't1',
+        propertyId: 'p1',
+        ownerId: 'u1',
+        name: 'Ravi',
+        phone: '9999999999',
+        leaseStartDate: DateTime(2026, 1, 1),
+        createdAt: DateTime(2026, 1, 1),
+        updatedAt: DateTime(2026, 1, 1),
+      ).copyWith(reminderDay: 15);
+
+      expect(updated.reminderDay, 15);
+      expect(updated.hasReminder, isTrue);
+    });
+
+    test('can disable reminder via copyWith with reminderDay: 0', () {
+      final tenantWithReminder = Tenant(
+        tenantId: 't1',
+        propertyId: 'p1',
+        ownerId: 'u1',
+        name: 'Ravi',
+        phone: '9999999999',
+        leaseStartDate: DateTime(2026, 1, 1),
+        reminderDay: 10,
+        createdAt: DateTime(2026, 1, 1),
+        updatedAt: DateTime(2026, 1, 1),
+      );
+      final disabled = tenantWithReminder.copyWith(reminderDay: 0);
+
+      expect(disabled.reminderDay, 0);
+      expect(disabled.hasReminder, isFalse);
+    });
+
+    test('fromJson parses reminderDay from json', () {
+      final jsonWithReminder = {
+        'tenantId': 't1',
+        'propertyId': 'p1',
+        'ownerId': 'u1',
+        'name': 'Ravi',
+        'phone': '9999999999',
+        'reminderDay': 30,
+        'status': 'ACTIVE',
+        'createdAt': '2026-01-01T00:00:00.000',
+      };
+
+      final parsed = Tenant.fromJson('t1', jsonWithReminder);
+      expect(parsed.reminderDay, 30);
+      expect(parsed.hasReminder, isTrue);
+    });
+
+    test('toJson includes reminderDay', () {
+      final tenantWithReminder = Tenant(
+        tenantId: 't1',
+        propertyId: 'p1',
+        ownerId: 'u1',
+        name: 'Ravi',
+        phone: '9999999999',
+        leaseStartDate: DateTime(2026, 1, 1),
+        reminderDay: 5,
+        createdAt: DateTime(2026, 1, 1),
+        updatedAt: DateTime(2026, 1, 1),
+      );
+      final json = tenantWithReminder.toJson();
+
+      expect(json['reminderDay'], 5);
+    });
   });
 }
-

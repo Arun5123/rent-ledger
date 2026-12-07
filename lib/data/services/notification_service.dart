@@ -1,6 +1,7 @@
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:rentledger/core/utils/formatters.dart';
 import 'package:rentledger/domain/models/report.dart';
+import 'package:rentledger/domain/models/tenant.dart';
 import 'package:timezone/data/latest.dart' as tz;
 import 'package:timezone/timezone.dart' as tz;
 
@@ -41,11 +42,6 @@ final class NotificationService {
   /// Channel id used for all rent-due reminders.
   static const String _channelId = 'rent_dues';
   static const String _channelName = 'Rent due reminders';
-
-  /// Notification ids — kept stable so re-scheduling replaces previous ones.
-  static const int _idDaily = 1001;
-  static const int _idMonthStart = 1002;
-  static const int _idDayOfMonth = 1003;
 
   /// Days of month offered in settings; anything else means "no reminder".
   static bool _isReminderDay(int day) =>
@@ -157,7 +153,7 @@ final class NotificationService {
     if (reminderDay == 1) {
       // Daily at 7:00 AM — covers the start of the month too.
       await _plugin.zonedSchedule(
-        _idDaily,
+        1001,
         title,
         body,
         _sevenAm(now, now.day),
@@ -174,7 +170,7 @@ final class NotificationService {
     if (_isReminderDay(reminderDay)) {
       // Beginning-of-month reminder (1st at 7:00 AM).
       await _plugin.zonedSchedule(
-        _idMonthStart,
+        1002,
         title,
         body,
         _sevenAm(now, 1),
@@ -188,7 +184,7 @@ final class NotificationService {
 
       // Reminder on the chosen day of month at 7:00 AM.
       await _plugin.zonedSchedule(
-        _idDayOfMonth,
+        1003,
         title,
         body,
         _sevenAm(now, reminderDay),
@@ -199,6 +195,83 @@ final class NotificationService {
         payload: 'dues_day_$reminderDay',
         matchDateTimeComponents: DateTimeComponents.dayOfMonthAndTime,
       );
+    }
+  }
+
+  /// Schedules tenant-specific overdue rent reminders.
+  ///
+  /// Each tenant with [Tenant.reminderDay] > 0 and pending dues gets a
+  /// notification on their configured day at 7:00 AM.
+  ///
+  /// This method cancels any pending tenant reminders before scheduling new ones,
+  /// ensuring reminders reflect current dues status.
+  Future<void> scheduleTenantOverdueReminders({
+    required List<Tenant> tenants,
+    required List<TenantDue> dues,
+  }) async {
+    await init();
+    await _cancelTenantReminders();
+
+    if (!_notificationsAllowed) return;
+
+    final duesByTenantId = {for (final d in dues) d.tenantId: d};
+
+    for (final tenant in tenants) {
+      if (!tenant.isActive) continue;
+      if (!tenant.hasReminder) continue;
+
+      final due = duesByTenantId[tenant.tenantId];
+      if (due == null || due.dueAmount < 0.5) continue;
+
+      final day = tenant.reminderDay;
+      if (!_isReminderDay(day)) continue;
+
+      final total = due.dueAmount;
+      final body =
+          '${tenant.name} owes ${Formatters.currencyShort(total)} for unpaid rent. Tap to review.';
+      final title = 'Overdue rent reminder';
+
+      final details = NotificationDetails(
+        android: AndroidNotificationDetails(
+          'tenant_overdue_${tenant.tenantId}',
+          'Tenant reminders',
+          channelDescription: 'Overdue rent reminders for ${tenant.name}.',
+          importance: Importance.high,
+          priority: Priority.high,
+          playSound: true,
+          enableVibration: true,
+        ),
+        iOS: const DarwinNotificationDetails(
+          presentAlert: true,
+          presentBadge: true,
+          presentSound: true,
+        ),
+      );
+
+      final now = tz.TZDateTime.now(tz.local);
+
+      await _plugin.zonedSchedule(
+        2000 + tenant.tenantId.hashCode.abs() % 1000,
+        title,
+        body,
+        _sevenAm(now, day),
+        details,
+        uiLocalNotificationDateInterpretation:
+            UILocalNotificationDateInterpretation.wallClockTime,
+        androidScheduleMode: scheduleMode,
+        payload: 'tenant_overdue_${tenant.tenantId}',
+        matchDateTimeComponents: DateTimeComponents.dayOfMonthAndTime,
+      );
+    }
+  }
+
+  /// Cancels all tenant-specific overdue reminder notifications.
+  Future<void> _cancelTenantReminders() async {
+    final all = await _plugin.getActiveNotifications();
+    for (final notification in all) {
+      if (notification.payload?.startsWith('tenant_overdue_') == true) {
+        await _plugin.cancel(int.parse(notification.id.toString()));
+      }
     }
   }
 

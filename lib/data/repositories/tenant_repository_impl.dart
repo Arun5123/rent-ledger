@@ -460,6 +460,77 @@ class FirestoreTenantRepository implements TenantRepository {
         });
       });
 
+  @override
+  Future<void> recordSecurityDepositRefund({
+    required String uid,
+    required Tenant tenant,
+    required double refundAmount,
+    required PaymentMethod paymentMethod,
+    String? transactionRef,
+  }) =>
+      guardAsync(() async {
+    final tenantRef = _db
+        .collection('users')
+        .doc(uid)
+        .collection('properties')
+        .doc(tenant.propertyId)
+        .collection('tenants')
+        .doc(tenant.tenantId);
+
+    final refundTxnRef = _db
+        .collection('users')
+        .doc(uid)
+        .collection('properties')
+        .doc(tenant.propertyId)
+        .collection('transactions')
+        .doc();
+
+    await _db.runTransaction((transaction) async {
+      final tenantSnapshot = await transaction.get(tenantRef);
+      if (!tenantSnapshot.exists) {
+        throw const AppException('That tenant record no longer exists.');
+      }
+      final storedTenant = Tenant.fromJson(
+        tenant.tenantId,
+        tenantSnapshot.data()!,
+      );
+      final exit = storedTenant.exitDetails;
+      if (exit == null || !storedTenant.isExited) {
+        throw const AppException('Tenant has no exit settlement records.');
+      }
+      final totalRefunded = exit.depositRefunded + refundAmount;
+      final updatedExit = exit.copyWith(
+        depositRefunded: totalRefunded,
+        refundPaymentMethod: paymentMethod,
+        refundTransactionRef: transactionRef,
+      );
+      final now = DateTime.now();
+      final refund = LedgerTransaction(
+        transactionId: refundTxnRef.id,
+        propertyId: tenant.propertyId,
+        ownerId: uid,
+        tenantId: tenant.tenantId,
+        tenantName: storedTenant.name,
+        type: TransactionType.ADVANCE_REFUND,
+        category: TransactionCategory.EXPENSE,
+        amount: refundAmount,
+        paymentMethod: paymentMethod,
+        billingPeriod: _periodKey(now),
+        notes: transactionRef != null && transactionRef.isNotEmpty
+            ? 'Security deposit refund (Ref: $transactionRef)'
+            : 'Security deposit refund',
+        recordedAt: now,
+        createdBy: uid,
+        createdAt: now,
+      );
+      transaction.update(tenantRef, <String, dynamic>{
+        'exitDetails': updatedExit.toJson(),
+        'updatedAt': FieldValue.serverTimestamp(),
+      });
+      transaction.set(refundTxnRef, refund.toJson());
+    });
+  });
+
   static String _periodKey(DateTime value) =>
       '${value.year.toString().padLeft(4, '0')}-'
       '${value.month.toString().padLeft(2, '0')}';

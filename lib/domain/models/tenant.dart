@@ -267,6 +267,7 @@ class Tenant {
     this.leaseEndDate,
     this.status = TenantStatus.ACTIVE,
     this.exitDetails,
+    this.reminderDay = 0,
     required this.createdAt,
     required this.updatedAt,
   });
@@ -294,12 +295,20 @@ class Tenant {
   final TenantStatus status;
   final TenantExitDetails? exitDetails;
 
+  /// Day of month for overdue rent reminders (0 = disabled, 1/5/10/15/30 = specific day).
+  /// When enabled, a local notification fires at 7:00 AM on this day if the tenant
+  /// has pending dues.
+  final int reminderDay;
+
   final DateTime createdAt;
   final DateTime updatedAt;
 
   bool get isActive => status == TenantStatus.ACTIVE;
   bool get isExited => status == TenantStatus.EXITED;
   bool get hasOverrides => rentOverride != null || maintenanceOverride != null;
+
+  /// True when tenant-specific overdue reminders are enabled.
+  bool get hasReminder => reminderDay > 0;
 
   /// Effective rent for this tenant.
   double rentFor(double propertyBaseRent) => rentOverride ?? propertyBaseRent;
@@ -354,6 +363,7 @@ class Tenant {
           enumFromName(TenantStatus.values, json['status'], TenantStatus.ACTIVE),
       exitDetails:
           exitJson == null ? null : TenantExitDetails.fromJson(exitJson),
+      reminderDay: JsonUtils.toInt(json['reminderDay'], 0),
       createdAt: created,
       updatedAt: JsonUtils.toDateTimeOr(json['updatedAt'], created),
     );
@@ -377,6 +387,7 @@ class Tenant {
         'leaseEndDate': JsonUtils.fromDateTime(leaseEndDate),
         'status': status.name,
         'exitDetails': exitDetails?.toJson(),
+        'reminderDay': reminderDay,
         'createdAt': JsonUtils.fromDateTime(createdAt),
         'updatedAt': JsonUtils.fromDateTime(updatedAt),
       };
@@ -399,6 +410,7 @@ class Tenant {
     bool clearLeaseEndDate = false,
     TenantStatus? status,
     TenantExitDetails? exitDetails,
+    int? reminderDay,
     DateTime? updatedAt,
   }) =>
       Tenant(
@@ -425,6 +437,7 @@ class Tenant {
             : (leaseEndDate ?? this.leaseEndDate),
         status: status ?? this.status,
         exitDetails: exitDetails ?? this.exitDetails,
+        reminderDay: reminderDay ?? this.reminderDay,
         createdAt: createdAt,
         updatedAt: updatedAt ?? DateTime.now(),
       );
