@@ -45,6 +45,10 @@
 	<true/>
 	<key>UIApplicationSupportsIndirectInputEvents</key>
 	<true/>
+	<key>UIBackgroundModes</key>
+	<array>
+		<string>remote-notification</string>
+	</array>
 	<key>NSCameraUsageDescription</key>
 	<string>Rent Ledger needs camera access to capture photos of your property and tenant ID proofs.</string>
 	<key>NSPhotoLibraryUsageDescription</key>
