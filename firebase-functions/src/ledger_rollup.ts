@@ -14,11 +14,31 @@ import {
 
 /** Helper to parse YYYY-MM string to year, month */
 export function parsePeriod(period: string): { year: number; month: number } {
+  if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(period)) {
+    throw new Error(`Invalid period: ${period}. Expected YYYY-MM.`);
+  }
+
   const parts = period.split('-');
   return {
     year: parseInt(parts[0], 10),
     month: parseInt(parts[1], 10),
   };
+}
+
+/** Remove duplicate transaction documents before aggregating a period. */
+export function deduplicateTransactions(
+  transactions: LedgerTransactionData[],
+): LedgerTransactionData[] {
+  return Array.from(
+    new Map(
+      transactions.map((transaction, index) => [
+        transaction.transactionId
+          ? `${transaction.propertyId}:${transaction.transactionId}`
+          : `${transaction.propertyId}-${index}`,
+        transaction,
+      ]),
+    ).values(),
+  );
 }
 
 /** Helper to format year-month from date */
@@ -126,16 +146,11 @@ export async function rebuildMonthlyLedger(
     txnSnap.forEach((doc) => {
       transactions.push(doc.data() as LedgerTransactionData);
     });
-
-    // Also include WAIVER transactions (they affect counts but not amounts)
-    const waiverSnap = await txnCol
-      .where('type', '==', TransactionType.WAIVER)
-      .get();
-
-    waiverSnap.forEach((doc) => {
-      transactions.push(doc.data() as LedgerTransactionData);
-    });
   }
+
+  // Keep the rollup scoped to the requested period and protect against
+  // duplicate reads in legacy data.
+  const periodTransactions = deduplicateTransactions(transactions);
 
   // Fetch tenants for pending dues calculation
   const tenants: Record<string, TenantData> = {};
@@ -175,7 +190,7 @@ export async function rebuildMonthlyLedger(
   let totalExpenses = 0;
   let txnCount = 0;
 
-  for (const txn of transactions) {
+  for (const txn of periodTransactions) {
     const propId = txn.propertyId;
 
     // Skip if property not found
@@ -226,7 +241,7 @@ export async function rebuildMonthlyLedger(
     const prop = properties[tenant.propertyId];
     if (!prop) continue;
 
-    const tenantTxns = transactions.filter(
+    const tenantTxns = periodTransactions.filter(
       (t) => t.tenantId === tenant.tenantId,
     );
     const { pendingDues: due } = calculatePendingDues(
@@ -272,12 +287,8 @@ export async function rebuildLedgersInRange(
   firstPeriod: string,
   lastPeriod: string,
 ): Promise<string[]> {
-  const [firstYear, firstMonth] = firstPeriod
-    .split('-')
-    .map((p) => parseInt(p, 10));
-  const [lastYear, lastMonth] = lastPeriod
-    .split('-')
-    .map((p) => parseInt(p, 10));
+  const { year: firstYear, month: firstMonth } = parsePeriod(firstPeriod);
+  const { year: lastYear, month: lastMonth } = parsePeriod(lastPeriod);
 
   const results: string[] = [];
 

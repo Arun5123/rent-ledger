@@ -4,6 +4,7 @@ import {
   rebuildMonthlyLedger,
   rebuildLedgersInRange,
   formatPeriod,
+  parsePeriod,
 } from './ledger_rollup';
 import { fsPaths } from './types';
 import {
@@ -247,23 +248,7 @@ export const onTenantChange = functions.firestore
   .document('users/{uid}/properties/{propertyId}/tenants/{tenantId}')
   .onWrite(async (change, context) => {
     const { uid } = context.params;
-    const after = change.after.data();
-
-    if (!after) {
-      return null;
-    }
-
-    if (after.status !== 'ACTIVE') {
-      return null;
-    }
-
-    const leaseStart = after.leaseStartDate?.toDate();
     const now = new Date();
-
-    if (!leaseStart || leaseStart > now) {
-      return null;
-    }
-
     const currentPeriod = formatPeriod(now);
 
     try {
@@ -298,22 +283,12 @@ export const rebuildLedgerForPeriod = functions.https.onCall(
       );
     }
 
-    const parts = period.split('-');
-    if (parts.length !== 2) {
+    try {
+      parsePeriod(period);
+    } catch {
       throw new functions.https.HttpsError(
         'invalid-argument',
         'Period must be in YYYY-MM format',
-      );
-    }
-
-    const [yearStr, monthStr] = parts;
-    const year = parseInt(yearStr, 10);
-    const month = parseInt(monthStr, 10);
-
-    if (isNaN(year) || isNaN(month) || month < 1 || month > 12) {
-      throw new functions.https.HttpsError(
-        'invalid-argument',
-        'Invalid year or month in period',
       );
     }
 

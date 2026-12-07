@@ -12,6 +12,7 @@ import {
   formatPeriod,
   isIncome,
   isRecurringIncome,
+  deduplicateTransactions,
 } from './ledger_rollup';
 
 // Helper functions for creating mock data
@@ -66,6 +67,31 @@ describe('ledger_rollup', () => {
 
     it('handles single digit month', () => {
       expect(parsePeriod('2024-05')).toEqual({ year: 2024, month: 5 });
+    });
+
+    it.each(['2024-00', '2024-13', '2024-1', '2024/01', 'invalid'])(
+      'rejects malformed period %s',
+      (period) => {
+        expect(() => parsePeriod(period)).toThrow('Expected YYYY-MM');
+      },
+    );
+  });
+
+  describe('deduplicateTransactions', () => {
+    it('keeps one record per transaction ID', () => {
+      const original = createMockTransaction({ amount: 10000 });
+      const duplicate = createMockTransaction({ amount: 99999 });
+
+      expect(deduplicateTransactions([original, duplicate])).toEqual([
+        duplicate,
+      ]);
+    });
+
+    it('does not collapse records without IDs', () => {
+      const first = createMockTransaction({ transactionId: '' });
+      const second = createMockTransaction({ transactionId: '' });
+
+      expect(deduplicateTransactions([first, second])).toHaveLength(2);
     });
   });
 
