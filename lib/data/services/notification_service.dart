@@ -26,6 +26,8 @@ final class NotificationService {
       FlutterLocalNotificationsPlugin();
 
   bool _initialized = false;
+  bool _notificationsAllowed = true;
+  bool _exactAlarmsAllowed = true;
 
   /// Invoked when the user taps a due-reminder notification.
   void Function()? onReminderTapped;
@@ -46,7 +48,7 @@ final class NotificationService {
   /// Initializes the plugin and requests notification permissions. Safe to
   /// call multiple times; only the first call does anything.
   Future<bool> init() async {
-    if (_initialized) return true;
+    if (_initialized) return _notificationsAllowed;
     tz.initializeTimeZones();
 
     await _plugin.initialize(
@@ -64,17 +66,24 @@ final class NotificationService {
       },
     );
 
-    final android =
-        _plugin.resolvePlatformSpecificImplementation<AndroidFlutterLocalNotificationsPlugin>();
+    final android = _plugin.resolvePlatformSpecificImplementation<
+        AndroidFlutterLocalNotificationsPlugin>();
     await android?.requestNotificationsPermission();
-    await android?.requestExactAlarmsPermission();
+    _notificationsAllowed = await android?.areNotificationsEnabled() ?? true;
+    if (_notificationsAllowed) {
+      await android?.requestExactAlarmsPermission();
+      _exactAlarmsAllowed =
+          await android?.canScheduleExactNotifications() ?? true;
+    }
 
-    final ios =
-        _plugin.resolvePlatformSpecificImplementation<IOSFlutterLocalNotificationsPlugin>();
-    await ios?.requestPermissions(sound: true, alert: true, badge: true);
+    final ios = _plugin.resolvePlatformSpecificImplementation<
+        IOSFlutterLocalNotificationsPlugin>();
+    _notificationsAllowed =
+        await ios?.requestPermissions(sound: true, alert: true, badge: true) ??
+            _notificationsAllowed;
 
     _initialized = true;
-    return true;
+    return _notificationsAllowed;
   }
 
   /// (Re)schedules all due reminders based on the current preference state.
@@ -89,7 +98,12 @@ final class NotificationService {
     await init();
     await _plugin.cancelAll();
 
-    if (!enabled || dues.isEmpty || reminderDay == 0) return;
+    if (!_notificationsAllowed ||
+        !enabled ||
+        dues.isEmpty ||
+        reminderDay == 0) {
+      return;
+    }
 
     final total = dues.fold<double>(0, (sum, d) => sum + d.dueAmount);
     final names = dues.map((d) => d.tenantName).take(2).join(', ');
@@ -128,7 +142,7 @@ final class NotificationService {
         details,
         uiLocalNotificationDateInterpretation:
             UILocalNotificationDateInterpretation.wallClockTime,
-        androidScheduleMode: AndroidScheduleMode.exactAllowWhileIdle,
+        androidScheduleMode: scheduleMode,
         payload: 'dues_daily',
         matchDateTimeComponents: DateTimeComponents.time,
       );
@@ -145,7 +159,7 @@ final class NotificationService {
         details,
         uiLocalNotificationDateInterpretation:
             UILocalNotificationDateInterpretation.wallClockTime,
-        androidScheduleMode: AndroidScheduleMode.exactAllowWhileIdle,
+        androidScheduleMode: scheduleMode,
         payload: 'dues_month_start',
         matchDateTimeComponents: DateTimeComponents.dayOfMonthAndTime,
       );
@@ -159,11 +173,24 @@ final class NotificationService {
         details,
         uiLocalNotificationDateInterpretation:
             UILocalNotificationDateInterpretation.wallClockTime,
-        androidScheduleMode: AndroidScheduleMode.exactAllowWhileIdle,
+        androidScheduleMode: scheduleMode,
         payload: 'dues_day_$reminderDay',
         matchDateTimeComponents: DateTimeComponents.dayOfMonthAndTime,
       );
     }
+  }
+
+  /// Uses exact alarms when permitted, otherwise lets Android choose an
+  /// inexact delivery time without requiring the special-access permission.
+  AndroidScheduleMode get scheduleMode =>
+      scheduleModeFor(exactAlarmsAllowed: _exactAlarmsAllowed);
+
+  static AndroidScheduleMode scheduleModeFor({
+    required bool exactAlarmsAllowed,
+  }) {
+    return exactAlarmsAllowed
+        ? AndroidScheduleMode.exactAllowWhileIdle
+        : AndroidScheduleMode.inexactAllowWhileIdle;
   }
 
   /// 7:00 AM local on [day] of the current month, rolled to the next month if
