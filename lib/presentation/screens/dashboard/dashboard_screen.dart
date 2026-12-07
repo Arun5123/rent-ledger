@@ -30,6 +30,8 @@ class DashboardScreen extends ConsumerStatefulWidget {
 }
 
 class _DashboardScreenState extends ConsumerState<DashboardScreen> {
+  String? _selectedPropertyId;
+
   @override
   void initState() {
     super.initState();
@@ -86,9 +88,14 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
       context.push(AppRoutes.newProperty);
       return;
     }
+    final propertyId = properties.any(
+      (property) => property.propertyId == _selectedPropertyId,
+    )
+        ? _selectedPropertyId!
+        : properties.first.propertyId;
     final result = await showTransactionEntrySheet(
       context,
-      propertyId: properties.first.propertyId,
+      propertyId: propertyId,
     );
     if (result == true) {
       _onRefresh(ref);
@@ -122,8 +129,22 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
       return days <= 60;
     }).toList(growable: false)
       ..sort((a, b) => a.leaseEndDate!.compareTo(b.leaseEndDate!));
+    final selectedPropertyId = properties.any(
+      (property) => property.propertyId == _selectedPropertyId,
+    )
+        ? _selectedPropertyId
+        : null;
+    final dues = selectedPropertyId == null
+        ? metrics.duesByTenant
+        : metrics.duesByTenant
+            .where((due) => due.propertyId == selectedPropertyId)
+            .toList(growable: false);
 
     return <Widget>[
+      if (properties.length > 1) ...[
+        _propertySelector(properties, selectedPropertyId),
+        const SizedBox(height: 12),
+      ],
       _kpiGrid(context, metrics),
       const SizedBox(height: 12),
       if (metrics.lastMonthIncome > 0 || metrics.incomeThisMonth > 0) ...[
@@ -138,13 +159,33 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
       ],
       _trendCard(context, metrics),
       const SizedBox(height: 16),
-      ..._pendingDuesSection(context, metrics),
+      ..._pendingDuesSection(context, dues),
       const SizedBox(height: 16),
       ..._recentActivitySection(context, properties, transactions),
       const SizedBox(height: 16),
       _quickActions(context),
       const _DueReminderScheduler(),
     ];
+  }
+
+  Widget _propertySelector(List<Property> properties, String? selectedId) {
+    return DropdownButtonFormField<String?>(
+      initialValue: selectedId,
+      decoration: const InputDecoration(
+        labelText: 'Property',
+        prefixIcon: Icon(Icons.home_work_outlined),
+      ),
+      items: <DropdownMenuItem<String?>>[
+        const DropdownMenuItem<String?>(value: null, child: Text('All properties')),
+        ...properties.map(
+          (property) => DropdownMenuItem<String?>(
+            value: property.propertyId,
+            child: Text(property.propertyName),
+          ),
+        ),
+      ],
+      onChanged: (value) => setState(() => _selectedPropertyId = value),
+    );
   }
 
   Widget _kpiGrid(BuildContext context, DashboardMetrics m) {
@@ -571,15 +612,14 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
     );
   }
 
-  List<Widget> _pendingDuesSection(BuildContext context, DashboardMetrics m) {
+  List<Widget> _pendingDuesSection(BuildContext context, List<TenantDue> dues) {
     final theme = Theme.of(context);
-    final dues = m.duesByTenant;
     return <Widget>[
       SectionHeader(
         title: 'Pending dues',
-        subtitle: m.pendingTenantCount == 0
+        subtitle: dues.isEmpty
             ? null
-            : '${m.pendingTenantCount} tenants yet to pay',
+            : '${dues.length} tenants yet to pay',
       ),
       const SizedBox(height: 8),
       Card(
@@ -667,11 +707,23 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
             ),
             const SizedBox(height: 10),
             RatioBar(ratio: due.progress, color: pending, height: 6),
-            if (due.phone != null && due.phone!.trim().isNotEmpty) ...[
-              const SizedBox(height: 8),
-              Row(
-                mainAxisAlignment: MainAxisAlignment.end,
-                children: [
+            const SizedBox(height: 8),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.end,
+              children: [
+                FilledButton.icon(
+                  style: FilledButton.styleFrom(
+                    visualDensity: VisualDensity.compact,
+                    minimumSize: const Size(0, 36),
+                    padding: const EdgeInsets.symmetric(horizontal: 10),
+                    textStyle: theme.textTheme.labelSmall,
+                  ),
+                  icon: const Icon(Icons.payments_outlined, size: 14),
+                  label: const Text('Collect due'),
+                  onPressed: () => _collectDue(context, due),
+                ),
+                if (due.phone != null && due.phone!.trim().isNotEmpty) ...[
+                  const SizedBox(width: 8),
                   OutlinedButton.icon(
                     style: OutlinedButton.styleFrom(
                       visualDensity: VisualDensity.compact,
@@ -687,7 +739,6 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                       phone: due.phone!,
                     ),
                   ),
-                  const SizedBox(width: 8),
                   FilledButton.tonalIcon(
                     style: FilledButton.styleFrom(
                       visualDensity: VisualDensity.compact,
@@ -712,12 +763,23 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                     },
                   ),
                 ],
-              ),
-            ],
+              ],
+            ),
           ],
         ),
       ),
     );
+  }
+
+  Future<void> _collectDue(BuildContext context, TenantDue due) async {
+    final result = await showTransactionEntrySheet(
+      context,
+      propertyId: due.propertyId,
+      presetTenantId: due.tenantId,
+      presetAmount: due.dueAmount,
+      presetBillingPeriod: due.duePeriods.isEmpty ? null : due.duePeriods.first,
+    );
+    if (result == true && mounted) await _onRefresh(ref);
   }
 
   List<Widget> _recentActivitySection(

@@ -25,6 +25,8 @@ Future<bool?> showTransactionEntrySheet(
   required String propertyId,
   LedgerTransaction? existing,
   String? presetTenantId,
+  double? presetAmount,
+  String? presetBillingPeriod,
 }) {
   return showModalBottomSheet<bool>(
     context: context,
@@ -34,6 +36,8 @@ Future<bool?> showTransactionEntrySheet(
       propertyId: propertyId,
       existing: existing,
       presetTenantId: presetTenantId,
+      presetAmount: presetAmount,
+      presetBillingPeriod: presetBillingPeriod,
     ),
   );
 }
@@ -53,11 +57,15 @@ class _TransactionEntrySheet extends ConsumerStatefulWidget {
     required this.propertyId,
     this.existing,
     this.presetTenantId,
+    this.presetAmount,
+    this.presetBillingPeriod,
   });
 
   final String propertyId;
   final LedgerTransaction? existing;
   final String? presetTenantId;
+  final double? presetAmount;
+  final String? presetBillingPeriod;
 
   @override
   ConsumerState<_TransactionEntrySheet> createState() =>
@@ -103,15 +111,19 @@ class _TransactionEntrySheetState
     _paymentMethod = existing?.paymentMethod ?? PaymentMethod.CASH;
     _tenantId = existing?.tenantId ?? widget.presetTenantId;
     _recordedAt = existing?.recordedAt ?? DateTime.now();
-    _billingPeriod =
-        existing?.billingPeriod ?? Formatters.periodKey(DateTime.now());
+    _billingPeriod = existing?.billingPeriod ??
+        widget.presetBillingPeriod ?? Formatters.periodKey(DateTime.now());
     _expenseCategory =
         existing?.expenseCategory ?? ExpenseCategory.MAINTENANCE;
     _meterPhotoUrl = existing?.meterPhotoUrl ?? eb?.meterPhotoUrl;
     _receiptUrl = existing?.receiptUrl;
 
     _amount = TextEditingController(
-      text: existing == null ? '' : _numberText(eb?.amount ?? existing.amount),
+      text: existing != null
+          ? _numberText(eb?.amount ?? existing.amount)
+          : widget.presetAmount == null
+              ? ''
+              : _numberText(widget.presetAmount!),
     );
     _previousReading = TextEditingController(
       text: eb == null ? '' : _numberText(eb.previousReading),

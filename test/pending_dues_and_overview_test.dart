@@ -119,6 +119,8 @@ void main() {
         currentUidProvider.overrideWithValue('u1'),
         propertiesProvider.overrideWith((ref) => Stream.value(propertiesList)),
         allTenantsProvider.overrideWith((ref) => Stream.value(tenantsList)),
+        propertyTenantsProvider('p0').overrideWith((ref) => Stream.value([tenantsList.first])),
+        propertyTransactionsProvider('p0').overrideWith((ref) => Stream.value([])),
         allTransactionsProvider.overrideWith((ref) => Stream.value([])),
         isOnlineProvider.overrideWith((ref) => Stream.value(true)),
         recentLedgersProvider.overrideWith((ref) => Stream.value([])),
@@ -150,5 +152,28 @@ void main() {
     expect(find.text('SM0'), findsWidgets);
     expect(find.text('Call'), findsWidgets);
     expect(find.text('WhatsApp Remind'), findsWidgets);
+    expect(find.text('Collect due'), findsWidgets);
+
+    await tester.drag(find.byType(ListView), const Offset(0, 600));
+    await tester.pumpAndSettle();
+    expect(find.text('All properties'), findsOneWidget);
+    await tester.tap(find.text('All properties'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('SM0').last);
+    await tester.pumpAndSettle();
+    await tester.drag(find.byType(ListView), const Offset(0, -600));
+    await tester.pumpAndSettle();
+    expect(find.text('1 tenants yet to pay'), findsOneWidget);
+
+    await tester.tap(find.text('Collect due').first);
+    await tester.pumpAndSettle();
+    expect(find.text('Amount'), findsOneWidget);
+    expect(
+      find.byWidgetPredicate(
+        (widget) => widget is TextFormField &&
+            widget.controller?.text.isNotEmpty == true,
+      ),
+      findsOneWidget,
+    );
   });
 }
