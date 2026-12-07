@@ -77,6 +77,23 @@ service cloud.firestore {
         && int(value.split('-')[1]) <= 12;
     }
 
+    // Validates EB bill details sub-object (meter readings, rates, amounts)
+    // Previously this field was only checked for type=map, allowing attackers
+    // to inject arbitrary data with negative values or malformed numbers.
+    function validEbDetails(value) {
+      return value is map
+        && value.previousReading is number && value.previousReading >= 0
+        && value.currentReading is number && value.currentReading >= 0
+        && value.unitsConsumed is number && value.unitsConsumed >= 0
+        && value.unitRate is number && value.unitRate >= 0
+        && value.amount is number && value.amount >= 0
+        && (value.meterPhotoUrl == null || validUrl(value.meterPhotoUrl));
+    }
+
+    // Maximum monetary amount (10 billion in smallest currency unit)
+    // Prevents arithmetic overflow and unrealistic financial values
+    const MAX_AMOUNT = 10000000000.0;
+
     // -------------------------------------------------------- shape checks
     function validUser(data) {
       return data.keys().hasAll(['uid', 'name', 'currency', 'defaultRatePerUnit', 'notificationsEnabled', 'rentReminderDay', 'onboardingComplete', 'createdAt', 'updatedAt'])
@@ -100,12 +117,12 @@ service cloud.firestore {
         && validPropertyType(data.type)
         && validPropertyStatus(data.currentStatus)
         && validElectricityBillingType(data.electricityBillingType)
-        && data.baseRent is number && data.baseRent >= 0
-        && data.baseMaintenance is number && data.baseMaintenance >= 0
-        && data.currentEbMeterReading is number && data.currentEbMeterReading >= 0
-        && data.ratePerUnit is number && data.ratePerUnit >= 0
-        && data.fixedEbAmount is number && data.fixedEbAmount >= 0
-        && data.photos is list
+        && data.baseRent is number && data.baseRent >= 0 && data.baseRent <= MAX_AMOUNT
+        && data.baseMaintenance is number && data.baseMaintenance >= 0 && data.baseMaintenance <= MAX_AMOUNT
+        && data.currentEbMeterReading is number && data.currentEbMeterReading >= 0 && data.currentEbMeterReading <= 1e9
+        && data.ratePerUnit is number && data.ratePerUnit >= 0 && data.ratePerUnit <= MAX_AMOUNT
+        && data.fixedEbAmount is number && data.fixedEbAmount >= 0 && data.fixedEbAmount <= MAX_AMOUNT
+        && data.photos is list && data.photos.every(item => item is string && item.matches('^https?://.+'))
         && data.isArchived is bool
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
@@ -118,7 +135,7 @@ service cloud.firestore {
         && data.ownerId is string && data.ownerId == request.auth.uid
         && data.name is string
         && validPhone(data.phone)
-        && data.advanceDepositAmount is number && data.advanceDepositAmount >= 0
+        && data.advanceDepositAmount is number && data.advanceDepositAmount >= 0 && data.advanceDepositAmount <= MAX_AMOUNT
         && data.leaseStartDate is timestamp
         && validTenantStatus(data.status)
         && data.createdAt is timestamp
@@ -132,7 +149,7 @@ service cloud.firestore {
         && data.ownerId is string && data.ownerId == request.auth.uid
         && validTransactionType(data.type)
         && validTransactionCategory(data.category)
-        && data.amount is number && data.amount >= 0 && data.amount <= 100000000
+        && data.amount is number && data.amount >= 0 && data.amount <= MAX_AMOUNT
         && validPaymentMethod(data.paymentMethod)
         && validBillingPeriod(data.billingPeriod)
         && data.recordedAt is timestamp
@@ -143,7 +160,7 @@ service cloud.firestore {
         && (!data.keys().hasAny(['reversalReason']) || data.reversalReason == null || (data.reversalReason is string && data.reversalReason.size() <= 32))
         && (!data.keys().hasAny(['tenantId']) || data.tenantId == null || data.tenantId is string)
         && (!data.keys().hasAny(['tenantName']) || data.tenantName == null || (data.tenantName is string && data.tenantName.size() <= 100))
-        && (!data.keys().hasAny(['ebDetails']) || data.ebDetails == null || data.ebDetails is map)
+        && (!data.keys().hasAny(['ebDetails']) || data.ebDetails == null || validEbDetails(data.ebDetails))
         && (!data.keys().hasAny(['expenseCategory']) || data.expenseCategory == null || data.expenseCategory is string)
         && (!data.keys().hasAny(['meterPhotoUrl']) || validUrl(data.meterPhotoUrl))
         && (!data.keys().hasAny(['notes']) || validNotes(data.notes))

@@ -15,11 +15,6 @@ service cloud.firestore {
       return isSignedIn() && request.auth.uid == uid;
     }
 
-    // Check if running from Cloud Functions (admin SDK bypass)
-    function isAdmin() {
-      return request.auth.token.admin == true;
-    }
-
     function validPropertyType(value) {
       return value in ['APARTMENT', 'INDEPENDENT_HOUSE', 'VILLA', 'SHOP', 'OFFICE', 'PG_HOSTEL', 'WAREHOUSE', 'OTHER'];
     }
@@ -37,7 +32,7 @@ service cloud.firestore {
     }
 
     function validTransactionType(value) {
-      return value in ['RENT_PAYMENT', 'MAINTENANCE_FEE', 'EB_BILL', 'WATER_BILL', 'ADVANCE_RECEIVED', 'ADVANCE_REFUND', 'PROPERTY_EXPENSE', 'OTHER', 'WAIVER'];
+      return value in ['RENT_PAYMENT', 'MAINTENANCE_FEE', 'EB_BILL', 'WATER_BILL', 'ADVANCE_RECEIVED', 'ADVANCE_REFUND', 'ADVANCE_DEPOSIT', 'NOTICE_GIVEN', 'PROPERTY_EXPENSE', 'OTHER', 'WAIVER'];
     }
 
     function validTransactionCategory(value) {
@@ -48,25 +43,49 @@ service cloud.firestore {
       return value in ['CASH', 'UPI', 'BANK_TRANSFER', 'CHEQUE', 'OTHER'];
     }
 
+    // Validates phone number format - simple sanity check for Indian numbers
+    function validPhone(value) {
+      return value is string
+        && value.matches('^(\\+91|0)?[0-9]{10}$');
+    }
+
+    // Validates currency is a 3-letter ISO code
+    function validCurrency(value) {
+      return value is string
+        && value.matches('^[A-Z]{3}$');
+    }
+
+    // Validates notes length
+    function validNotes(value) {
+      return value == null
+        || (value is string && value.size() <= 500);
+    }
+
+    // Validates URL format for external references
+    function validUrl(value) {
+      return value == null
+        || (value is string && value.matches('^https?://.+'));
+    }
+
     // Validates YYYY-MM format for billing period
     function validBillingPeriod(value) {
-      if !(value is string) { return false; }
-      if (!value.matches('^[0-9]{4}-[0-9]{2}$')) { return false; }
-      let parts = value.split('-');
-      let year = int(parts[0]);
-      let month = int(parts[1]);
-      return year >= 2020 && year <= 2100 && month >= 1 && month <= 12;
+      return value is string
+        && value.matches('^[0-9]{4}-[0-9]{2}$')
+        && int(value.split('-')[0]) >= 2020
+        && int(value.split('-')[0]) <= 2100
+        && int(value.split('-')[1]) >= 1
+        && int(value.split('-')[1]) <= 12;
     }
 
     // -------------------------------------------------------- shape checks
     function validUser(data) {
       return data.keys().hasAll(['uid', 'name', 'currency', 'defaultRatePerUnit', 'notificationsEnabled', 'rentReminderDay', 'onboardingComplete', 'createdAt', 'updatedAt'])
         && data.uid == request.auth.uid
-        && data.name is string
-        && data.currency is string
+        && data.name is string && data.name.size() <= 100
+        && validCurrency(data.currency)
         && data.defaultRatePerUnit is number && data.defaultRatePerUnit >= 0
         && data.notificationsEnabled is bool
-        && data.rentReminderDay is int && data.rentReminderDay >= 1 && data.rentReminderDay <= 28
+        && data.rentReminderDay is int && data.rentReminderDay in [0, 1, 5, 10, 15, 30]
         && data.onboardingComplete is bool
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
@@ -75,9 +94,9 @@ service cloud.firestore {
     function validProperty(data) {
       return data.keys().hasAll(['propertyId', 'propertyName', 'address', 'city', 'type', 'currentStatus', 'baseRent', 'baseMaintenance', 'electricityBillingType', 'currentEbMeterReading', 'ratePerUnit', 'fixedEbAmount', 'photos', 'isArchived', 'createdAt', 'updatedAt'])
         && data.propertyId is string
-        && data.propertyName is string
-        && data.address is string
-        && data.city is string
+        && data.propertyName is string && data.propertyName.size() <= 100
+        && data.address is string && data.address.size() <= 200
+        && data.city is string && data.city.size() <= 50
         && validPropertyType(data.type)
         && validPropertyStatus(data.currentStatus)
         && validElectricityBillingType(data.electricityBillingType)
@@ -89,7 +108,20 @@ service cloud.firestore {
         && data.photos is list
         && data.isArchived is bool
         && data.createdAt is timestamp
-        && data.updatedAt is timestamp;
+  // Validates EB bill details sub-object (meter readings, rates, amounts)
+  function validEbDetails(value) {
+    return value is map
+      && value.previousReading is number && value.previousReading >= 0
+      && value.currentReading is number && value.currentReading >= 0
+      && value.unitsConsumed is number && value.unitsConsumed >= 0
+      && value.unitRate is number && value.unitRate >= 0
+      && value.amount is number && value.amount >= 0
+      && (value.meterPhotoUrl == null || validUrl(value.meterPhotoUrl));
+  }
+
+  // Maximum monetary amount (10 billion in smallest currency unit)
+  const MAX_AMOUNT = 10000000000.0;
+
     }
 
     function validTenant(data) {
@@ -98,7 +130,7 @@ service cloud.firestore {
         && data.propertyId is string
         && data.ownerId is string && data.ownerId == request.auth.uid
         && data.name is string
-        && data.phone is string
+        && validPhone(data.phone)
         && data.advanceDepositAmount is number && data.advanceDepositAmount >= 0
         && data.leaseStartDate is timestamp
         && validTenantStatus(data.status)
@@ -113,30 +145,37 @@ service cloud.firestore {
         && data.ownerId is string && data.ownerId == request.auth.uid
         && validTransactionType(data.type)
         && validTransactionCategory(data.category)
-        && data.amount is number && data.amount >= 0
+        && data.amount is number && data.amount >= 0 && data.amount <= 100000000
         && validPaymentMethod(data.paymentMethod)
         && validBillingPeriod(data.billingPeriod)
         && data.recordedAt is timestamp
-        && data.createdBy is string
-        && data.createdAt is timestamp;
+        && data.createdBy is string && data.createdBy == request.auth.uid
+        && data.createdAt is timestamp
+        && (!data.keys().hasAny(['isReversal']) || data.isReversal is bool)
+        && (!data.keys().hasAny(['reversesTransactionId']) || data.reversesTransactionId == null || data.reversesTransactionId is string)
+        && (!data.keys().hasAny(['reversalReason']) || data.reversalReason == null || (data.reversalReason is string && data.reversalReason.size() <= 32))
+        && (!data.keys().hasAny(['tenantId']) || data.tenantId == null || data.tenantId is string)
+        && (!data.keys().hasAny(['tenantName']) || data.tenantName == null || (data.tenantName is string && data.tenantName.size() <= 100))
+        && (!data.keys().hasAny(['ebDetails']) || data.ebDetails == null || data.ebDetails is map)
+        && (!data.keys().hasAny(['expenseCategory']) || data.expenseCategory == null || data.expenseCategory is string)
+        && (!data.keys().hasAny(['meterPhotoUrl']) || validUrl(data.meterPhotoUrl))
+        && (!data.keys().hasAny(['notes']) || validNotes(data.notes))
+        && (!data.keys().hasAny(['receiptUrl']) || validUrl(data.receiptUrl));
     }
 
-    function validMonthlyLedger(data) {
-      return data.keys().hasAll(['period', 'year', 'month', 'totalRentCollected', 'totalMaintenanceCollected', 'totalEbCollected', 'totalOtherIncome', 'totalExpensesIncurred', 'pendingDues', 'pendingTenantCount', 'propertyBreakdown', 'transactionCount', 'updatedAt'])
-        && data.period is string
-        && validBillingPeriod(data.period)
-        && data.year is int
-        && data.month is int
-        && data.month >= 1 && data.month <= 12
-        && data.totalRentCollected is number
-        && data.totalMaintenanceCollected is number
-        && data.totalEbCollected is number
-        && data.totalOtherIncome is number
-        && data.totalExpensesIncurred is number
-        && data.pendingDues is number
-        && data.pendingTenantCount is int
-        && data.transactionCount is int
-        && data.updatedAt is timestamp;
+    function validReversal(data, uid, propertyId) {
+      return data.keys().hasAny(['isReversal'])
+        && data.isReversal == true
+        && data.reversesTransactionId is string
+        && data.reversalReason in ['deleted', 'edited']
+        && exists(/databases/$(database)/documents/users/$(uid)/properties/$(propertyId)/transactions/$(data.reversesTransactionId))
+        && (!get(/databases/$(database)/documents/users/$(uid)/properties/$(propertyId)/transactions/$(data.reversesTransactionId)).data.keys().hasAny(['isReversal'])
+          || get(/databases/$(database)/documents/users/$(uid)/properties/$(propertyId)/transactions/$(data.reversesTransactionId)).data.isReversal != true)
+        && data.amount == get(/databases/$(database)/documents/users/$(uid)/properties/$(propertyId)/transactions/$(data.reversesTransactionId)).data.amount
+        && data.type == get(/databases/$(database)/documents/users/$(uid)/properties/$(propertyId)/transactions/$(data.reversesTransactionId)).data.type
+        && data.category == get(/databases/$(database)/documents/users/$(uid)/properties/$(propertyId)/transactions/$(data.reversesTransactionId)).data.category
+        && data.paymentMethod == get(/databases/$(database)/documents/users/$(uid)/properties/$(propertyId)/transactions/$(data.reversesTransactionId)).data.paymentMethod
+        && data.billingPeriod == get(/databases/$(database)/documents/users/$(uid)/properties/$(propertyId)/transactions/$(data.reversesTransactionId)).data.billingPeriod;
     }
 
     // ------------------------------------------------------------- user
@@ -186,30 +225,19 @@ service cloud.firestore {
           allow create: if isOwner(uid)
             && validTransaction(request.resource.data)
             && request.resource.data.transactionId == transactionId
-            && request.resource.data.propertyId == propertyId;
-          allow update: if isOwner(uid)
-            && validTransaction(request.resource.data)
-            && request.resource.data.transactionId == resource.data.transactionId
-            && request.resource.data.ownerId == resource.data.ownerId
-            && request.resource.data.propertyId == resource.data.propertyId
-            && request.resource.data.createdAt == resource.data.createdAt;
-          allow delete: if isOwner(uid);
+            && request.resource.data.propertyId == propertyId
+            && (!request.resource.data.keys().hasAny(['isReversal'])
+              || request.resource.data.isReversal == false
+              || validReversal(request.resource.data, uid, propertyId));
+          allow update, delete: if false;
         }
       }
 
       // ------------------------------------------------ monthly ledgers
-      // Written by Cloud Functions (admin SDK). Client can read/write optimistically.
-      // Period cannot change once written - it's the document ID.
+      // Written by Cloud Functions (admin SDK); clients can only read.
       match /monthly_ledgers/{period} {
         allow read: if isOwner(uid);
-        allow create: if isOwner(uid) && validMonthlyLedger(request.resource.data)
-          && request.resource.data.period == period;
-        allow update: if (isOwner(uid) && validMonthlyLedger(request.resource.data)
-          && request.resource.data.period == period
-          && request.resource.data.year == resource.data.year
-          && request.resource.data.month == resource.data.month)
-          || (request.auth.token.admin == true);
-        allow delete: if isOwner(uid);
+        allow create, update, delete: if false;
       }
 
       // ------------------------------------------------- notifications
@@ -233,13 +261,13 @@ service cloud.firestore {
         allow read, write: if isOwner(uid);
       }
 
-      // --------------------------------------------------- rollup logs
-      // Written by Cloud Functions for progress tracking.
-      match /rollup_logs/{logId} {
-        allow read: if request.auth != null;
-        allow create: if request.auth != null;
-        allow update, delete: if false;
-      }
+    }
+
+    // --------------------------------------------------- rollup logs
+    // These documents contain cross-account aggregate progress and are only
+    // accessed by Cloud Functions through the Admin SDK.
+    match /rollup_logs/{logId} {
+      allow read, write: if false;
     }
 
     // ------------------------------------------------ collection groups
