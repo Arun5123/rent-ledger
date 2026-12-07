@@ -72,6 +72,29 @@ void main() {
       expect(dues.first.dueAmount, 16000.0);
     });
 
+    test('shared due service excludes tenants on archived properties', () {
+      final archivedProperty = Property(
+        propertyId: property.propertyId,
+        propertyName: property.propertyName,
+        address: property.address,
+        city: property.city,
+        baseRent: property.baseRent,
+        baseMaintenance: property.baseMaintenance,
+        isArchived: true,
+        createdAt: property.createdAt,
+        updatedAt: property.updatedAt,
+      );
+
+      final dues = DueCalculator.forActiveTenants(
+        properties: [archivedProperty],
+        tenants: [activeTenant],
+        transactions: const [],
+        month: now,
+      );
+
+      expect(dues, isEmpty);
+    });
+
     test('deducts payments matching billing period or current month', () {
       final payment = LedgerTransaction(
         transactionId: 'tx1',

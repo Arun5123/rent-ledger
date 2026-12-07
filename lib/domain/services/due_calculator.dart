@@ -20,8 +20,13 @@ abstract final class DueCalculator {
     required DateTime month,
   }) {
     final visible = properties.where((property) => !property.isArchived);
+    final archivedIds = properties
+        .where((property) => property.isArchived)
+        .map((property) => property.propertyId)
+        .toSet();
     final dues = <TenantDue>[];
     for (final tenant in tenants.where((tenant) => tenant.isActive)) {
+      if (archivedIds.contains(tenant.propertyId)) continue;
       final property = visible.firstWhere(
         (candidate) => candidate.propertyId == tenant.propertyId,
         orElse: () => Property(
