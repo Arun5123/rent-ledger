@@ -203,12 +203,12 @@ class OfflineMutationQueue {
       }.contains(error.code);
 
   static void _prune(List<QueuedFirestoreMutation> mutations) {
-    final synced = mutations
-        .where((mutation) => mutation.status == MutationStatus.synced)
+    final terminal = mutations
+        .where((mutation) => mutation.status != MutationStatus.pending)
         .toList(growable: false);
-    final removeCount = synced.length - maxTerminalMutations;
+    final removeCount = terminal.length - maxTerminalMutations;
     if (removeCount <= 0) return;
-    for (final mutation in synced.take(removeCount)) {
+    for (final mutation in terminal.take(removeCount)) {
       mutations.remove(mutation);
     }
   }

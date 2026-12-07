@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -167,6 +169,40 @@ void main() {
         throwsA(isA<OfflineMutationQueueFullException>()),
       );
       expect(await queue.pendingCount, OfflineMutationQueue.maxStoredMutations);
+    });
+
+    test('prunes oldest terminal mutations while retaining pending work',
+        () async {
+      final queue = OfflineMutationQueue(
+        preferences: preferences,
+        userId: 'u1',
+      );
+      final mutations = <QueuedFirestoreMutation>[
+        for (var index = 0;
+            index < OfflineMutationQueue.maxTerminalMutations + 3;
+            index++)
+          QueuedFirestoreMutation(
+            id: 'terminal-$index',
+            writes: const <QueuedFirestoreWrite>[],
+            status:
+                index.isEven ? MutationStatus.failed : MutationStatus.conflict,
+          ),
+      ];
+      await preferences.setString(
+        'offline_mutation_queue:u1',
+        jsonEncode(mutations.map((mutation) => mutation.toJson()).toList()),
+      );
+
+      await queue.enqueueBatch(const <QueuedFirestoreWrite>[
+        QueuedFirestoreWrite(
+            path: 'users/u1/properties/p1',
+            operation: QueuedWriteOperation.set),
+      ]);
+
+      final statuses = await queue.statuses;
+      expect(statuses.length, OfflineMutationQueue.maxTerminalMutations + 1);
+      expect(statuses.first.id, 'terminal-3');
+      expect(statuses.last.status, MutationStatus.pending);
     });
   });
 }

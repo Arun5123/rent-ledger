@@ -424,34 +424,84 @@ class OfflineMutationStatusBanner extends ConsumerWidget {
           color: Theme.of(context).colorScheme.errorContainer,
           child: Padding(
             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
-            child: Row(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Icon(Icons.sync_problem, size: 16,
-                    color: Theme.of(context).colorScheme.onErrorContainer),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Text(
-                    conflictCount > 0
-                        ? '$conflictCount sync conflict(s) need attention.'
-                        : '${problemMutations.length} sync mutation(s) failed.',
-                    style: TextStyle(
-                      color: Theme.of(context).colorScheme.onErrorContainer,
-                      fontWeight: FontWeight.w600,
+                Row(
+                  children: [
+                    Icon(Icons.sync_problem,
+                        size: 16,
+                        color: Theme.of(context).colorScheme.onErrorContainer),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        conflictCount > 0
+                            ? '$conflictCount sync conflict(s) need attention.'
+                            : '${problemMutations.length} sync mutation(s) failed.',
+                        style: TextStyle(
+                          color: Theme.of(context).colorScheme.onErrorContainer,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
                     ),
-                  ),
+                    TextButton(
+                      onPressed: () async {
+                        await queue.retryFailed();
+                        await queue.flush();
+                      },
+                      child: const Text('Retry all'),
+                    ),
+                  ],
                 ),
-                TextButton(
-                  onPressed: () async {
-                    await queue.retryFailed();
-                    await queue.flush();
-                  },
-                  child: const Text('Retry'),
+                ...problemMutations.map(
+                  (mutation) => _MutationStatusRow(
+                    mutation: mutation,
+                    onRetry: () async {
+                      await queue.retry(mutation.id);
+                      await queue.flush();
+                    },
+                  ),
                 ),
               ],
             ),
           ),
         );
       },
+    );
+  }
+}
+
+class _MutationStatusRow extends StatelessWidget {
+  const _MutationStatusRow({required this.mutation, required this.onRetry});
+
+  final QueuedFirestoreMutation mutation;
+  final Future<void> Function() onRetry;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final status =
+        mutation.status == MutationStatus.conflict ? 'Conflict' : 'Failed';
+    final details = mutation.lastError == null || mutation.lastError!.isEmpty
+        ? 'No error details available.'
+        : mutation.lastError!;
+    return Padding(
+      padding: const EdgeInsets.only(left: 24, top: 2),
+      child: Row(
+        children: [
+          Expanded(
+            child: Text(
+              '$status • ${mutation.id}\n$details',
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: theme.colorScheme.onErrorContainer,
+              ),
+            ),
+          ),
+          TextButton(onPressed: onRetry, child: const Text('Retry')),
+        ],
+      ),
     );
   }
 }
