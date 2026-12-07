@@ -5,8 +5,10 @@ import { Timestamp } from 'firebase-admin/firestore';
 import {
   buildRentReminderMessage,
   getRentReminderDate,
+  isSupportedRentReminderDay,
   RENT_REMINDER_SCHEDULE,
   RENT_REMINDER_TIME_ZONE,
+  SUPPORTED_RENT_REMINDER_DAYS,
 } from './fcm_notifications';
 
 describe('FCM Notifications', () => {
@@ -62,6 +64,15 @@ describe('FCM Notifications', () => {
     it('runs at 06:00 IST on every supported reminder day', () => {
       expect(RENT_REMINDER_SCHEDULE).toBe('0 6 1,5,10,15,30 * *');
       expect(RENT_REMINDER_TIME_ZONE).toBe('Asia/Kolkata');
+    });
+
+    it('accepts only days represented by the scheduler', () => {
+      expect(SUPPORTED_RENT_REMINDER_DAYS).toEqual([1, 5, 10, 15, 30]);
+      expect(SUPPORTED_RENT_REMINDER_DAYS.every(isSupportedRentReminderDay)).toBe(true);
+      expect(isSupportedRentReminderDay(0)).toBe(false);
+      expect(isSupportedRentReminderDay(28)).toBe(false);
+      expect(isSupportedRentReminderDay(31)).toBe(false);
+      expect(isSupportedRentReminderDay('5')).toBe(false);
     });
 
     it('uses the India date when deriving the reminder period', () => {

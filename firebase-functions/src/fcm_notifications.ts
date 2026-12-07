@@ -62,8 +62,18 @@ const FCM_CONFIG = {
   BATCH_SIZE: 500,
 } as const;
 
-export const RENT_REMINDER_SCHEDULE = '0 6 1,5,10,15,30 * *';
+export const SUPPORTED_RENT_REMINDER_DAYS = [1, 5, 10, 15, 30] as const;
+export const RENT_REMINDER_SCHEDULE = `0 6 ${SUPPORTED_RENT_REMINDER_DAYS.join(',')} * *`;
 export const RENT_REMINDER_TIME_ZONE = 'Asia/Kolkata';
+
+export function isSupportedRentReminderDay(
+  value: unknown,
+): value is (typeof SUPPORTED_RENT_REMINDER_DAYS)[number] {
+  return typeof value === 'number'
+    && SUPPORTED_RENT_REMINDER_DAYS.includes(
+      value as (typeof SUPPORTED_RENT_REMINDER_DAYS)[number],
+    );
+}
 
 export function getRentReminderDate(date: Date = new Date()): {
   day: number;
@@ -388,7 +398,10 @@ export async function handleRentReminders(): Promise<{
 
     if (!userData?.notificationsEnabled) continue;
 
-    if (reminderDay === userData.rentReminderDay) {
+    if (
+      isSupportedRentReminderDay(userData?.rentReminderDay)
+      && reminderDay === userData.rentReminderDay
+    ) {
       console.log(`[FCM] Sending rent reminders for user ${uid}`);
       const result = await sendRemindersForUser(db, uid, period);
       totalNotifications += result.notificationsSent;

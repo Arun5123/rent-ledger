@@ -90,7 +90,7 @@ service cloud.firestore {
         && validCurrency(data.currency)
         && data.defaultRatePerUnit is number && data.defaultRatePerUnit >= 0
         && data.notificationsEnabled is bool
-        && data.rentReminderDay is int && data.rentReminderDay >= 1 && data.rentReminderDay <= 28
+        && data.rentReminderDay is int && data.rentReminderDay in [0, 1, 5, 10, 15, 30]
         && data.onboardingComplete is bool
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
