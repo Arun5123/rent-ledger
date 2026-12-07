@@ -8,13 +8,20 @@ import '../../domain/models/enums.dart';
 import '../../domain/models/ledger_transaction.dart';
 import '../../domain/models/report.dart';
 import '../../domain/repositories/repositories.dart';
+import 'offline_mutation_queue.dart';
 import 'repository_guard.dart';
 
 class FirestoreTransactionRepository implements TransactionRepository {
-  FirestoreTransactionRepository({FirebaseFirestore? firestore})
-      : _db = firestore ?? FirebaseFirestore.instance;
+  FirestoreTransactionRepository({
+    FirebaseFirestore? firestore,
+    OfflineMutationQueue? mutationQueue,
+  })  : _db = firestore ?? FirebaseFirestore.instance,
+        _mutationQueue = mutationQueue ??
+            OfflineMutationQueue(
+                firestore: firestore ?? FirebaseFirestore.instance);
 
   final FirebaseFirestore _db;
+  final OfflineMutationQueue _mutationQueue;
 
   CollectionReference<Map<String, dynamic>> _collection(
     String uid,
@@ -190,7 +197,32 @@ class FirestoreTransactionRepository implements TransactionRepository {
             },
           );
         }
-        await batch.commit();
+        try {
+          await batch.commit();
+        } catch (error) {
+          if (!OfflineMutationQueue.isRetryableError(error)) rethrow;
+          final writes = <QueuedFirestoreWrite>[
+            QueuedFirestoreWrite(
+              path: reference.path,
+              operation: QueuedWriteOperation.set,
+              data: payload,
+            ),
+          ];
+          if (reading != null &&
+              transaction.type == TransactionType.EB_BILL &&
+              reading > 0) {
+            writes.add(QueuedFirestoreWrite(
+              path: _db.doc(FsPaths.property(uid, transaction.propertyId)).path,
+              operation: QueuedWriteOperation.set,
+              data: <String, dynamic>{
+                'currentEbMeterReading': reading,
+                'updatedAt': DateTime.now().toIso8601String(),
+              },
+              merge: true,
+            ));
+          }
+          await _mutationQueue.enqueueBatch(writes);
+        }
         return reference.id;
       });
 
@@ -199,20 +231,45 @@ class FirestoreTransactionRepository implements TransactionRepository {
     String uid,
     LedgerTransaction transaction,
   ) =>
-      guardAsync(
-        () => _doc(uid, transaction.propertyId, transaction.transactionId)
-            .set(transaction.toJson(), SetOptions(merge: true)),
-      );
+      guardAsync(() async {
+        final reference =
+            _doc(uid, transaction.propertyId, transaction.transactionId);
+        final data = transaction.toJson();
+        try {
+          await reference.set(data, SetOptions(merge: true));
+        } catch (error) {
+          if (!OfflineMutationQueue.isRetryableError(error)) rethrow;
+          await _mutationQueue.enqueueBatch(<QueuedFirestoreWrite>[
+            QueuedFirestoreWrite(
+              path: reference.path,
+              operation: QueuedWriteOperation.set,
+              data: data,
+              merge: true,
+            ),
+          ]);
+        }
+      });
 
   @override
   Future<void> deleteTransaction(
     String uid,
     LedgerTransaction transaction,
   ) =>
-      guardAsync(
-        () => _doc(uid, transaction.propertyId, transaction.transactionId)
-            .delete(),
-      );
+      guardAsync(() async {
+        final reference =
+            _doc(uid, transaction.propertyId, transaction.transactionId);
+        try {
+          await reference.delete();
+        } catch (error) {
+          if (!OfflineMutationQueue.isRetryableError(error)) rethrow;
+          await _mutationQueue.enqueueBatch(<QueuedFirestoreWrite>[
+            QueuedFirestoreWrite(
+              path: reference.path,
+              operation: QueuedWriteOperation.delete,
+            ),
+          ]);
+        }
+      });
 
   DocumentReference<Map<String, dynamic>> _doc(
     String uid,

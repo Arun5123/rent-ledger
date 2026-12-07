@@ -5,13 +5,20 @@ import '../../core/errors/app_exception.dart';
 import '../../domain/models/property.dart';
 import '../../domain/repositories/repositories.dart';
 import 'cascade_deleter.dart';
+import 'offline_mutation_queue.dart';
 import 'repository_guard.dart';
 
 class FirestorePropertyRepository implements PropertyRepository {
-  FirestorePropertyRepository({FirebaseFirestore? firestore})
-      : _db = firestore ?? FirebaseFirestore.instance;
+  FirestorePropertyRepository({
+    FirebaseFirestore? firestore,
+    OfflineMutationQueue? mutationQueue,
+  })  : _db = firestore ?? FirebaseFirestore.instance,
+        _mutationQueue = mutationQueue ??
+            OfflineMutationQueue(
+                firestore: firestore ?? FirebaseFirestore.instance);
 
   final FirebaseFirestore _db;
+  final OfflineMutationQueue _mutationQueue;
 
   CollectionReference<Map<String, dynamic>> _collection(String uid) =>
       _db.collection(FsPaths.propertiesCol(uid));
@@ -28,10 +35,7 @@ class FirestorePropertyRepository implements PropertyRepository {
     if (!includeArchived) {
       query = query.where('isArchived', isEqualTo: false);
     }
-    return query
-        .orderBy('propertyName')
-        .snapshots()
-        .map(
+    return query.orderBy('propertyName').snapshots().map(
           (snapshot) => snapshot.docs
               .map((doc) => Property.fromJson(doc.id, doc.data()))
               .toList(growable: false),
@@ -52,17 +56,40 @@ class FirestorePropertyRepository implements PropertyRepository {
       guardAsync(() async {
         final reference = _collection(uid).doc();
         final payload = property.toJson()..['propertyId'] = reference.id;
-        await reference.set(payload);
+        try {
+          await reference.set(payload);
+        } catch (error) {
+          if (!OfflineMutationQueue.isRetryableError(error)) rethrow;
+          await _mutationQueue.enqueueBatch(<QueuedFirestoreWrite>[
+            QueuedFirestoreWrite(
+              path: reference.path,
+              operation: QueuedWriteOperation.set,
+              data: payload,
+            ),
+          ]);
+        }
         return reference.id;
       });
 
   @override
-  Future<void> updateProperty(String uid, Property property) => guardAsync(
-        () => _doc(uid, property.propertyId).set(
-          property.copyWith(updatedAt: DateTime.now()).toJson(),
-          SetOptions(merge: true),
-        ),
-      );
+  Future<void> updateProperty(String uid, Property property) =>
+      guardAsync(() async {
+        final data = property.copyWith(updatedAt: DateTime.now()).toJson();
+        final reference = _doc(uid, property.propertyId);
+        try {
+          await reference.set(data, SetOptions(merge: true));
+        } catch (error) {
+          if (!OfflineMutationQueue.isRetryableError(error)) rethrow;
+          await _mutationQueue.enqueueBatch(<QueuedFirestoreWrite>[
+            QueuedFirestoreWrite(
+              path: reference.path,
+              operation: QueuedWriteOperation.set,
+              data: data,
+              merge: true,
+            ),
+          ]);
+        }
+      });
 
   @override
   Future<void> setArchived(

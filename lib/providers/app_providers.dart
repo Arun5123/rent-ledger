@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:flutter/material.dart';
@@ -9,6 +11,7 @@ import '../data/repositories/ledger_repository_impl.dart';
 import '../data/repositories/property_repository_impl.dart';
 import '../data/repositories/tenant_repository_impl.dart';
 import '../data/repositories/transaction_repository_impl.dart';
+import '../data/repositories/offline_mutation_queue.dart';
 import '../data/repositories/user_repository_impl.dart';
 import '../data/services/export_file_saver.dart';
 import '../data/services/local_preferences.dart';
@@ -57,11 +60,14 @@ final onboardingCompleteProvider =
 /// Light/dark preference, seeded from the device and persisted locally.
 class ThemeModeNotifier extends Notifier<ThemeMode> {
   @override
-  ThemeMode build() =>
-      ref.watch(localPreferencesProvider).darkMode ? ThemeMode.dark : ThemeMode.light;
+  ThemeMode build() => ref.watch(localPreferencesProvider).darkMode
+      ? ThemeMode.dark
+      : ThemeMode.light;
 
   Future<void> setMode(ThemeMode mode) async {
-    await ref.read(localPreferencesProvider).setDarkMode(mode == ThemeMode.dark);
+    await ref
+        .read(localPreferencesProvider)
+        .setDarkMode(mode == ThemeMode.dark);
     state = mode;
   }
 }
@@ -76,6 +82,15 @@ final firestoreProvider = Provider<FirebaseFirestore>(
   (ref) => FirebaseFirestore.instance,
 );
 
+final offlineMutationQueueProvider = Provider<OfflineMutationQueue>((ref) {
+  final queue = OfflineMutationQueue(firestore: ref.watch(firestoreProvider));
+  unawaited(queue.flush());
+  ref.listen<AsyncValue<bool>>(isOnlineProvider, (_, next) {
+    if (next.valueOrNull == true) unawaited(queue.flush());
+  });
+  return queue;
+});
+
 final authRepositoryProvider = Provider<AuthRepository>(
   (ref) => FirebaseAuthRepository(firestore: ref.watch(firestoreProvider)),
 );
@@ -85,7 +100,10 @@ final userRepositoryProvider = Provider<UserRepository>(
 );
 
 final propertyRepositoryProvider = Provider<PropertyRepository>(
-  (ref) => FirestorePropertyRepository(firestore: ref.watch(firestoreProvider)),
+  (ref) => FirestorePropertyRepository(
+    firestore: ref.watch(firestoreProvider),
+    mutationQueue: ref.watch(offlineMutationQueueProvider),
+  ),
 );
 
 final tenantRepositoryProvider = Provider<TenantRepository>(
@@ -95,6 +113,7 @@ final tenantRepositoryProvider = Provider<TenantRepository>(
 final transactionRepositoryProvider = Provider<TransactionRepository>(
   (ref) => FirestoreTransactionRepository(
     firestore: ref.watch(firestoreProvider),
+    mutationQueue: ref.watch(offlineMutationQueueProvider),
   ),
 );
 
@@ -122,7 +141,6 @@ final reportExporterProvider = Provider.family<ReportExporter, ExportFormat>(
   },
 );
 
-final settlementStatementBuilderProvider =
-    Provider<SettlementStatementBuilder>(
+final settlementStatementBuilderProvider = Provider<SettlementStatementBuilder>(
   (ref) => const SettlementStatementPdfBuilder(),
 );
