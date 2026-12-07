@@ -1,6 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../data/services/notification_service.dart';
+import '../data/services/fcm_service.dart';
 import 'app_providers.dart';
 import 'auth_providers.dart';
 import 'transaction_providers.dart';
@@ -8,6 +9,13 @@ import 'transaction_providers.dart';
 /// The shared local-notifications service.
 final notificationServiceProvider = Provider<NotificationService>((ref) {
   return NotificationService.instance;
+});
+
+final fcmServiceProvider = Provider<FcmService>((ref) => FcmService());
+
+final fcmRegistrationProvider = FutureProvider<void>((ref) async {
+  if (!ref.watch(authStateProvider).isSignedIn) return;
+  await ref.watch(fcmServiceProvider).init();
 });
 
 /// (Re)schedules rent-due local notifications whenever the notification
@@ -18,7 +26,8 @@ final dueReminderSchedulerProvider = FutureProvider<void>((ref) async {
   final preferences = ref.watch(localPreferencesProvider);
   final metrics = ref.watch(dashboardMetricsProvider);
 
-  final enabled = profile?.notificationsEnabled ?? preferences.notificationsEnabled;
+  final enabled =
+      profile?.notificationsEnabled ?? preferences.notificationsEnabled;
   final day = profile?.rentReminderDay ?? preferences.rentReminderDay;
 
   await service.scheduleReminders(

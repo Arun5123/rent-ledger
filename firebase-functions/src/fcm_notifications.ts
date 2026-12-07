@@ -71,6 +71,34 @@ export interface FcmSendResult {
   error?: string;
 }
 
+export function buildRentReminderMessage(
+  tenantId: string,
+  tenantName: string,
+  period: string,
+  totalDue: number,
+  amount?: number,
+  propertyId?: string,
+): FcmMessage {
+  return {
+    notification: {
+      title: 'Rent due reminder',
+      body: amount === undefined
+        ? `Rent due for ${tenantName}. Tap to review payment options.`
+        : `Rent due for ${tenantName}: ₹${amount.toFixed(0)}. Tap to review payment options.`,
+    },
+    data: {
+      click_action: 'OPEN_TENANT_DETAILS',
+      tenant_id: tenantId,
+      property_id: propertyId ?? '',
+      ...(amount === undefined ? {} : { amount: amount.toFixed(2) }),
+      period,
+      rental_period: period,
+      tenant_count: '1',
+      total_due: totalDue.toFixed(2),
+    },
+  };
+}
+
 /**
  * Sends an FCM message to a single device token.
  * Updates the lastUsedAt timestamp on success.
@@ -280,19 +308,13 @@ async function sendRemindersForUser(
     const tenantId = pending.tenantIds[i];
     const tenantName = pending.tenantNames[i];
 
-    const message: FcmMessage = {
-      notification: {
-        title: 'Rent due reminder',
-        body: `Rent due for ${tenantName}. Tap to review payment options.`,
-      },
-      data: {
-        click_action: 'OPEN_TENANT_DETAILS',
-        tenant_id: tenantId,
-        rental_period: period,
-        tenant_count: pending.tenantIds.length.toString(),
-        total_due: pending.totalDue.toFixed(2),
-      },
-    };
+    const message = buildRentReminderMessage(
+      tenantId,
+      tenantName,
+      period,
+      pending.totalDue,
+    );
+    message.data.tenant_count = pending.tenantIds.length.toString();
 
     for (const token of tokens) {
       const sent = await sendFcmToToken(db, uid, token, message);
@@ -432,10 +454,25 @@ export const sendFcmRentReminder = functions.https.onCall(
     const { uid } = context.auth;
     const { tenantId, propertyId, amount, period } = data;
 
-    if (!tenantId || !amount || typeof amount !== 'number') {
+    if (
+      typeof tenantId !== 'string' ||
+      tenantId.trim().length === 0 ||
+      typeof propertyId !== 'string' ||
+      propertyId.trim().length === 0 ||
+      typeof amount !== 'number' ||
+      !Number.isFinite(amount) ||
+      amount <= 0
+    ) {
       throw new functions.https.HttpsError(
         'invalid-argument',
-        'Must provide tenantId and amount',
+        'Must provide tenantId, propertyId, and a positive amount',
+      );
+    }
+
+    if (period !== undefined && !/^\d{4}-(0[1-9]|1[0-2])$/.test(period)) {
+      throw new functions.https.HttpsError(
+        'invalid-argument',
+        'Period must be in YYYY-MM format',
       );
     }
 
@@ -483,22 +520,14 @@ export const sendFcmRentReminder = functions.https.onCall(
         totalDue = ledger.pendingDues.toFixed(2);
       }
 
-      const message: FcmMessage = {
-        notification: {
-          title: 'Rent due reminder',
-          body: `Rent due for ${tenantName}: ₹${amount.toFixed(0)}. Tap to review payment options.`,
-        },
-        data: {
-          click_action: 'OPEN_TENANT_DETAILS',
-          tenant_id: tenantId,
-          property_id: propertyId ?? '',
-          amount: amount.toFixed(2),
-          period: period ?? '',
-          rental_period: period ?? '',
-          tenant_count: '1',
-          total_due: totalDue,
-        },
-      };
+      const message = buildRentReminderMessage(
+        tenantId,
+        tenantName,
+        period ?? '',
+        Number(totalDue),
+        amount,
+        propertyId,
+      );
 
       let sentCount = 0;
       for (const deviceDoc of devicesSnap.docs) {
@@ -509,6 +538,7 @@ export const sendFcmRentReminder = functions.https.onCall(
 
       return { success: true, notificationsSent: sentCount };
     } catch (error) {
+      if (error instanceof functions.https.HttpsError) throw error;
       console.error('Failed to send immediate reminder:', error);
       throw new functions.https.HttpsError(
         'internal',
@@ -523,4 +553,5 @@ export const testExports = {
   sendFcmToToken,
   sendFcmBatch,
   calculatePendingDues,
+  buildRentReminderMessage,
 };

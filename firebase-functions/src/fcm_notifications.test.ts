@@ -2,6 +2,7 @@ import {
   DeviceTokenData,
 } from './types';
 import { Timestamp } from 'firebase-admin/firestore';
+import { buildRentReminderMessage } from './fcm_notifications';
 
 describe('FCM Notifications', () => {
   describe('DeviceTokenData interface', () => {
@@ -25,6 +26,30 @@ describe('FCM Notifications', () => {
       };
 
       expect(token.platform).toBe('ios');
+    });
+  });
+
+  describe('rent reminder payloads', () => {
+    it('contains only string data values required by FCM', () => {
+      const message = buildRentReminderMessage(
+        'tenant-1',
+        'Suresh',
+        '2026-12',
+        18500,
+        15000,
+        'property-1',
+      );
+
+      expect(message.notification.title).toBe('Rent due reminder');
+      expect(message.notification.body).toContain('Suresh');
+      expect(message.data).toEqual(expect.objectContaining({
+        tenant_id: 'tenant-1',
+        property_id: 'property-1',
+        amount: '15000.00',
+        rental_period: '2026-12',
+        total_due: '18500.00',
+      }));
+      expect(Object.values(message.data).every((value) => typeof value === 'string')).toBe(true);
     });
   });
 

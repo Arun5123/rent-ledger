@@ -10,7 +10,12 @@ import { fsPaths } from './types';
 import {
   sendFcmToToken,
   calculatePendingDues,
+  fcmRentReminders,
+  fcmCleanupTokens,
+  sendFcmRentReminder,
 } from './fcm_notifications';
+
+export { fcmRentReminders, fcmCleanupTokens, sendFcmRentReminder };
 
 admin.initializeApp();
 const db = admin.firestore();
@@ -360,4 +365,7 @@ export const testExports = {
   formatPeriod,
   sendFcmToToken,
   calculatePendingDues,
+  fcmRentReminders,
+  fcmCleanupTokens,
+  sendFcmRentReminder,
 };

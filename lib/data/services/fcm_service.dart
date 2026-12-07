@@ -3,7 +3,8 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:http/http.dart' as http;
 import 'dart:convert';
-import 'package:flutter/foundation.dart' show kIsWeb, defaultTargetPlatform, TargetPlatform, debugPrint;
+import 'package:flutter/foundation.dart'
+    show kIsWeb, defaultTargetPlatform, TargetPlatform, debugPrint;
 
 /// Service for managing FCM tokens and sending push notifications.
 ///
@@ -23,21 +24,22 @@ final class FcmService {
   /// Safe to call multiple times; only the first call does anything.
   Future<void> init() async {
     if (_initialized || kIsWeb) return;
-    
+
     final settings = await _messaging.requestPermission(
       alert: true,
       badge: true,
       sound: true,
     );
-    
-    final enabled = settings.authorizationStatus == AuthorizationStatus.authorized ||
-        settings.authorizationStatus == AuthorizationStatus.provisional;
-    
+
+    final enabled =
+        settings.authorizationStatus == AuthorizationStatus.authorized ||
+            settings.authorizationStatus == AuthorizationStatus.provisional;
+
     if (enabled) {
       await _registerToken();
       _setupTokenRefreshListener();
     }
-    
+
     _initialized = true;
   }
 
@@ -72,7 +74,11 @@ final class FcmService {
     if (tokenSnap.docs.isNotEmpty) {
       await tokenSnap.docs.first.reference.update(docData);
     } else {
-      await _firestore.collection('users').doc(uid).collection('devices').add(docData);
+      await _firestore
+          .collection('users')
+          .doc(uid)
+          .collection('devices')
+          .add(docData);
     }
   }
 
@@ -142,8 +148,9 @@ final class FcmService {
       final idToken = await FirebaseAuth.instance.currentUser?.getIdToken();
       if (idToken == null) return false;
 
-      final url = Uri.parse('https://us-central1-rentledger-prod-a1b2c.cloudfunctions.net/sendFcmRentReminder');
-      
+      final url = Uri.parse(
+          'https://us-central1-rentledger-prod-a1b2c.cloudfunctions.net/sendFcmRentReminder');
+
       final response = await http.post(
         url,
         headers: {
@@ -151,19 +158,22 @@ final class FcmService {
           'Authorization': 'Bearer $idToken',
         },
         body: jsonEncode({
-          'tenantId': tenantId,
-          'propertyId': propertyId,
-          'amount': amount,
-          'period': period,
-          'auth': {'uid': uid},
+          'data': {
+            'tenantId': tenantId,
+            'propertyId': propertyId,
+            'amount': amount,
+            'period': period,
+          },
         }),
       );
 
       if (response.statusCode == 200) {
-        final data = jsonDecode(response.body);
+        final decoded = jsonDecode(response.body) as Map<String, dynamic>;
+        final data = (decoded['data'] as Map<String, dynamic>?) ?? decoded;
         return data['success'] == true;
       }
-      debugPrint('FCM rent reminder HTTP ${response.statusCode}: ${response.body}');
+      debugPrint(
+          'FCM rent reminder HTTP ${response.statusCode}: ${response.body}');
       return false;
     } catch (e) {
       debugPrint('Failed to send rent reminder: $e');
@@ -186,8 +196,9 @@ final class FcmService {
       final idToken = await FirebaseAuth.instance.currentUser?.getIdToken();
       if (idToken == null) return 0;
 
-      final url = Uri.parse('https://us-central1-rentledger-prod-a1b2c.cloudfunctions.net/sendFcmRentReminder');
-      
+      final url = Uri.parse(
+          'https://us-central1-rentledger-prod-a1b2c.cloudfunctions.net/sendFcmRentReminder');
+
       final response = await http.post(
         url,
         headers: {
@@ -195,20 +206,23 @@ final class FcmService {
           'Authorization': 'Bearer $idToken',
         },
         body: jsonEncode({
-          'tenantId': tenantId,
-          'propertyId': propertyId,
-          'amount': amount,
-          'period': period,
-          'auth': {'uid': uid},
-          'broadcast': true,
+          'data': {
+            'tenantId': tenantId,
+            'propertyId': propertyId,
+            'amount': amount,
+            'period': period,
+            'broadcast': true,
+          },
         }),
       );
 
       if (response.statusCode == 200) {
-        final data = jsonDecode(response.body);
-        return data['notificationsSent'] ?? 0;
+        final decoded = jsonDecode(response.body) as Map<String, dynamic>;
+        final data = (decoded['data'] as Map<String, dynamic>?) ?? decoded;
+        return (data['notificationsSent'] as num?)?.toInt() ?? 0;
       }
-      debugPrint('FCM batch reminder HTTP ${response.statusCode}: ${response.body}');
+      debugPrint(
+          'FCM batch reminder HTTP ${response.statusCode}: ${response.body}');
       return 0;
     } catch (e) {
       debugPrint('Failed to send batch rent reminder: $e');
@@ -218,7 +232,7 @@ final class FcmService {
 
   /// Sets up listener for token refresh events.
   void _setupTokenRefreshListener() {
-    FirebaseMessaging.instance.onTokenRefresh.listen((token) async {
+    _messaging.onTokenRefresh.listen((token) async {
       final uid = FirebaseAuth.instance.currentUser?.uid;
       if (uid == null) return;
 
