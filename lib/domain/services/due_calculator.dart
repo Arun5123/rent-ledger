@@ -5,6 +5,7 @@ import '../../core/utils/json_utils.dart';
 import '../models/enums.dart';
 import '../models/ledger_transaction.dart';
 import '../models/property.dart';
+
 import '../models/report.dart';
 import '../models/tenant.dart';
 
@@ -72,8 +73,29 @@ abstract final class DueCalculator {
     final leaseStart = Formatters.monthStart(tenant.leaseStartDate);
     if (leaseStart.isAfter(refEnd)) return null;
 
-    final rent = tenant.rentFor(property.baseRent);
-    final maintenance = tenant.maintenanceFor(property.baseMaintenance);
+    // Determine if tenant has rent revisions
+    final hasRevisions = tenant.rentRevisions.isNotEmpty;
+    
+    double rent;
+    double maintenance;
+    
+    if (hasRevisions) {
+      // Use rent revisions for time-based rate resolution
+      final baseRent = property.baseRent;
+      final baseMaintenance = property.baseMaintenance;
+      final rates = tenant.rateFor(
+        baseRent: baseRent,
+        baseMaintenance: baseMaintenance,
+        billingPeriod: Formatters.periodKey(refStart),
+      );
+      rent = rates.$1;
+      maintenance = rates.$2;
+    } else {
+      // Legacy behavior: use overrides or property defaults
+      rent = tenant.rentFor(property.baseRent);
+      maintenance = tenant.maintenanceFor(property.baseMaintenance);
+    }
+
     final monthlyRent = JsonUtils.money(rent + maintenance);
     final fixedEb =
         property.electricityBillingType == ElectricityBillingType.FIXED
@@ -85,7 +107,11 @@ abstract final class DueCalculator {
     var cursor = leaseStart;
     while (!cursor.isAfter(refStart)) {
       final period = Formatters.periodKey(cursor);
-      periodBalances.add(_PeriodBalance(period, rent + maintenance));
+      periodBalances.add(_PeriodBalance(period, _monthlyExpected(
+        tenant: tenant,
+        property: property,
+        billDate: cursor,
+      )));
       cursor = DateTime(cursor.year, cursor.month + 1);
     }
 
@@ -166,5 +192,28 @@ abstract final class DueCalculator {
       duePeriods: duePeriods,
       phone: tenant.phone.isEmpty ? null : tenant.phone,
     );
+  }
+
+  /// Computes the expected amount (rent + maintenance) for a single billing period.
+  /// 
+  /// Considers rent revisions if present on the tenant.
+  static double _monthlyExpected({
+    required Tenant tenant,
+    required Property property,
+    required DateTime billDate,
+  }) {
+    final periodKey = Formatters.periodKey(billDate);
+    
+    if (tenant.rentRevisions.isNotEmpty) {
+      final rates = tenant.rateFor(
+        baseRent: property.baseRent,
+        baseMaintenance: property.baseMaintenance,
+        billingPeriod: periodKey,
+      );
+      return rates.$1 + rates.$2;
+    }
+    
+    return tenant.rentFor(property.baseRent) +
+        tenant.maintenanceFor(property.baseMaintenance);
   }
 }

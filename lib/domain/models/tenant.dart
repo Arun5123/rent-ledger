@@ -1,4 +1,5 @@
 import '../../core/utils/json_utils.dart';
+import 'rent_revision.dart';
 import 'enums.dart';
 
 /// A single line-item deduction applied during tenant exit settlement.
@@ -263,6 +264,7 @@ class Tenant {
     this.advanceDepositAmount = 0,
     this.rentOverride,
     this.maintenanceOverride,
+    this.rentRevisions = const <RentRevision>[],
     required this.leaseStartDate,
     this.leaseEndDate,
     this.status = TenantStatus.ACTIVE,
@@ -287,8 +289,21 @@ class Tenant {
   final double advanceDepositAmount;
 
   /// Optional per-tenant overrides; null means "use the property default".
+  /// 
+  /// **Deprecated**: Prefer using [rentRevisions] for time-based changes.
+  /// This override applies from lease start for all months.
   final double? rentOverride;
   final double? maintenanceOverride;
+
+  /// Time-based rent revisions applied from specific months onwards.
+  ///
+  /// Revisions are stored in chronological order. When calculating expected
+  /// amounts for a billing period, the effective rent is the last revision
+  /// whose [effectiveFrom] month is <= the billing period.
+  /// 
+  /// Use this instead of [rentOverride]/[maintenanceOverride] for rent increases
+  /// or adjustments that take effect from a specific month.
+  final List<RentRevision> rentRevisions;
 
   final DateTime leaseStartDate;
   final DateTime? leaseEndDate;
@@ -305,12 +320,34 @@ class Tenant {
 
   bool get isActive => status == TenantStatus.ACTIVE;
   bool get isExited => status == TenantStatus.EXITED;
-  bool get hasOverrides => rentOverride != null || maintenanceOverride != null;
+  bool get hasOverrides =>
+      rentOverride != null || maintenanceOverride != null || rentRevisions.isNotEmpty;
 
   /// True when tenant-specific overdue reminders are enabled.
   bool get hasReminder => reminderDay > 0;
 
-  /// Effective rent for this tenant.
+  /// Returns the rent and maintenance applicable for a given billing period.
+  ///
+  /// Uses rent revisions if any apply, otherwise falls back to overrides,
+  /// then to property base rates.
+  (double rent, double maintenance) rateFor({
+    required double baseRent,
+    required double baseMaintenance,
+    required String billingPeriod,
+  }) {
+    if (rentRevisions.isNotEmpty) {
+      final resolved = RentRateResolver.resolveRate(
+        baseRent: baseRent,
+        baseMaintenance: baseMaintenance,
+        revisions: rentRevisions,
+        periodKey: billingPeriod,
+      );
+      return resolved;
+    }
+    return (rentOverride ?? baseRent, maintenanceOverride ?? baseMaintenance);
+  }
+
+  /// Effective rent for this tenant (deprecated: use [rateFor] for time-based rates).
   double rentFor(double propertyBaseRent) => rentOverride ?? propertyBaseRent;
 
   double maintenanceFor(double propertyBaseMaintenance) =>
@@ -340,6 +377,15 @@ class Tenant {
         ),
       );
     }
+    final rawRevisions = json['rentRevisions'];
+    final revisions = rawRevisions is List
+        ? rawRevisions
+            .whereType<Map>()
+            .map((e) => RentRevision.fromJson(
+                  e.map((k, v) => MapEntry(k.toString(), v)),
+                ))
+            .toList()
+        : const <RentRevision>[];
     return Tenant(
       tenantId: JsonUtils.toStr(json['tenantId'], tenantId),
       propertyId: JsonUtils.toStr(json['propertyId']),
@@ -356,6 +402,7 @@ class Tenant {
       maintenanceOverride: json['maintenanceOverride'] == null
           ? null
           : JsonUtils.toDouble(json['maintenanceOverride']),
+      rentRevisions: revisions,
       leaseStartDate:
           JsonUtils.toDateTimeOr(json['leaseStartDate'], created),
       leaseEndDate: JsonUtils.toDateTime(json['leaseEndDate']),
@@ -383,6 +430,7 @@ class Tenant {
         'maintenanceOverride': maintenanceOverride == null
             ? null
             : JsonUtils.money(maintenanceOverride!),
+        'rentRevisions': rentRevisions.map((r) => r.toJson()).toList(),
         'leaseStartDate': JsonUtils.fromDateTime(leaseStartDate),
         'leaseEndDate': JsonUtils.fromDateTime(leaseEndDate),
         'status': status.name,
@@ -405,6 +453,7 @@ class Tenant {
     bool clearRentOverride = false,
     double? maintenanceOverride,
     bool clearMaintenanceOverride = false,
+    List<RentRevision>? rentRevisions,
     DateTime? leaseStartDate,
     DateTime? leaseEndDate,
     bool clearLeaseEndDate = false,
@@ -431,6 +480,7 @@ class Tenant {
         maintenanceOverride: clearMaintenanceOverride
             ? null
             : (maintenanceOverride ?? this.maintenanceOverride),
+        rentRevisions: rentRevisions ?? this.rentRevisions,
         leaseStartDate: leaseStartDate ?? this.leaseStartDate,
         leaseEndDate: clearLeaseEndDate
             ? null
