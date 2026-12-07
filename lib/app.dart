@@ -47,13 +47,6 @@ class _OfflineMutationQueueLifecycleState
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    ref.listenManual<AsyncValue<String?>>(authenticatedUidProvider,
-        (previous, next) {
-      if (!next.hasValue) return;
-      if (previous?.valueOrNull == next.valueOrNull) return;
-      ref.invalidate(offlineMutationQueueProvider);
-      unawaited(ref.read(offlineMutationQueueProvider).flush());
-    });
   }
 
   @override

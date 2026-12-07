@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -28,6 +30,44 @@ void main() {
 
     expect(flushes, 1);
   });
+
+  testWidgets('rebuilds and flushes the queue when the user changes',
+      (tester) async {
+    final authenticatedUid = StreamController<String?>.broadcast();
+    addTearDown(authenticatedUid.close);
+    final queues = <_TrackingQueue>[];
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          authenticatedUidProvider.overrideWith(
+            (ref) => authenticatedUid.stream,
+          ),
+          offlineMutationQueueProvider.overrideWith((ref) {
+            final queue = _TrackingQueue(
+              ref.watch(authenticatedUidProvider).valueOrNull,
+            );
+            queues.add(queue);
+            unawaited(queue.flush());
+            return queue;
+          }),
+        ],
+        child: const OfflineMutationQueueLifecycle(
+          child: SizedBox.shrink(),
+        ),
+      ),
+    );
+
+    authenticatedUid.add('user-1');
+    await tester.pump();
+    await tester.pump();
+
+    expect(queues.map((queue) => queue.userId), contains('user-1'));
+    expect(
+      queues.where((queue) => queue.userId == 'user-1').single.flushes,
+      1,
+    );
+  });
 }
 
 class _CountingQueue extends OfflineMutationQueue {
@@ -40,5 +80,17 @@ class _CountingQueue extends OfflineMutationQueue {
   Future<int> flush() {
     onFlush();
     return delegate.flush();
+  }
+}
+
+class _TrackingQueue extends OfflineMutationQueue {
+  _TrackingQueue(String? userId) : super(userId: userId);
+
+  var flushes = 0;
+
+  @override
+  Future<int> flush() async {
+    flushes++;
+    return 0;
   }
 }
