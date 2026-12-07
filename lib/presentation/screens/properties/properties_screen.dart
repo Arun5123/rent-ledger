@@ -169,8 +169,8 @@ class _PropertyCard extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final theme = Theme.of(context);
     final p = property;
-    final tenant = ref.watch(activeTenantForPropertyProvider(p.propertyId));
-    final tenantName = tenant?.name ?? p.activeTenantName;
+    final activeTenants = ref.watch(activeTenantsForPropertyProvider(p.propertyId));
+    final tenantName = activeTenants.isNotEmpty ? activeTenants.first.name : null;
     final statusColor = switch (p.currentStatus) {
       PropertyStatus.OCCUPIED => context.ledgerColors.income,
       PropertyStatus.VACANT => theme.colorScheme.outline,

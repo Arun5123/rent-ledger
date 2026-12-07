@@ -102,10 +102,17 @@ class FirestorePropertyRepository implements PropertyRepository {
         if (!snapshot.exists) {
           throw const AppException('That property no longer exists.');
         }
-        if (archived && snapshot.data()?['activeTenantId'] != null) {
-          throw const AppException(
-            'Exit the active tenant before archiving this property.',
-          );
+        if (archived) {
+          final activeTenants = await _collection(uid)
+              .doc(propertyId)
+              .collection('tenants')
+              .where('status', isEqualTo: 'ACTIVE')
+              .get();
+          if (activeTenants.docs.isNotEmpty) {
+            throw const AppException(
+              'Exit all active tenants before archiving this property.',
+            );
+          }
         }
         final data = <String, dynamic>{
           'isArchived': archived,
@@ -129,10 +136,17 @@ class FirestorePropertyRepository implements PropertyRepository {
   Future<void> deletePropertyCascade(String uid, String propertyId) =>
       guardAsync(() async {
         final existing = await _doc(uid, propertyId).get();
-        if (existing.exists && existing.data()?['activeTenantId'] != null) {
-          throw const AppException(
-            'This property still has an active tenant. Exit the tenant first.',
-          );
+        if (existing.exists) {
+          final activeTenants = await _collection(uid)
+              .doc(propertyId)
+              .collection('tenants')
+              .where('status', isEqualTo: 'ACTIVE')
+              .get();
+          if (activeTenants.docs.isNotEmpty) {
+            throw const AppException(
+              'This property still has active tenants. Exit all tenants first.',
+            );
+          }
         }
         await CascadeDeleter(_db).deleteProperty(uid, propertyId);
       });

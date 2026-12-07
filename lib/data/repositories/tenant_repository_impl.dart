@@ -196,13 +196,6 @@ class FirestoreTenantRepository implements TenantRepository {
           if (!propertySnapshot.exists) {
             throw const AppException('That property no longer exists.');
           }
-          final property =
-              Property.fromJson(tenant.propertyId, propertySnapshot.data()!);
-          if (property.activeTenantId != null) {
-            throw const AppException(
-              'This property is already occupied. Exit the current tenant first.',
-            );
-          }
 
           final payload = tenant.toJson()
             ..['tenantId'] = tenantRef.id
@@ -211,8 +204,6 @@ class FirestoreTenantRepository implements TenantRepository {
           transaction.set(tenantRef, payload);
           transaction.update(propertyRef, <String, dynamic>{
             'currentStatus': PropertyStatus.OCCUPIED.name,
-            'activeTenantId': tenantRef.id,
-            'activeTenantName': tenant.name,
             'updatedAt': FieldValue.serverTimestamp(),
           });
 
@@ -239,7 +230,6 @@ class FirestoreTenantRepository implements TenantRepository {
           final tenantData =
               tenant.copyWith(updatedAt: DateTime.now()).toJson();
           final propertyData = <String, dynamic>{
-            'activeTenantName': tenant.name,
             'updatedAt': FieldValue.serverTimestamp(),
           };
           try {
@@ -253,11 +243,7 @@ class FirestoreTenantRepository implements TenantRepository {
               );
 
               if (propertySnapshot.exists) {
-                final activeTenantId =
-                    propertySnapshot.data()?['activeTenantId'];
-                if (activeTenantId == tenant.tenantId) {
-                  transaction.update(propertyRef, propertyData);
-                }
+                transaction.update(propertyRef, propertyData);
               }
             });
           } catch (error) {
@@ -322,10 +308,15 @@ class FirestoreTenantRepository implements TenantRepository {
             'updatedAt': FieldValue.serverTimestamp(),
           });
 
+          // Only mark the property VACANT when no active tenants remain.
+          final remainingActive = await _collection(uid, property.propertyId)
+              .where('status', isEqualTo: TenantStatus.ACTIVE.name)
+              .where('tenantId', isNotEqualTo: tenant.tenantId)
+              .get();
           final propertyPatch = <String, dynamic>{
-            'currentStatus': PropertyStatus.VACANT.name,
-            'activeTenantId': null,
-            'activeTenantName': null,
+            'currentStatus': remainingActive.docs.isEmpty
+                ? PropertyStatus.VACANT.name
+                : PropertyStatus.OCCUPIED.name,
             'updatedAt': FieldValue.serverTimestamp(),
           };
           if (details.finalMeterReading > 0 &&

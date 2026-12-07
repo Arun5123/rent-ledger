@@ -96,8 +96,7 @@ final filteredPropertiesProvider = Provider<List<Property>>((ref) {
     if (needle.isEmpty) return true;
     return property.propertyName.toLowerCase().contains(needle) ||
         property.address.toLowerCase().contains(needle) ||
-        property.city.toLowerCase().contains(needle) ||
-        (property.activeTenantName ?? '').toLowerCase().contains(needle);
+        property.city.toLowerCase().contains(needle);
   }).toList(growable: false);
 });
 

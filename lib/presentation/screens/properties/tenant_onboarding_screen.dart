@@ -81,7 +81,7 @@ class _TenantOnboardingScreenState
     final propertiesAsync = ref.watch(propertiesProvider);
     final property = ref.watch(propertyProvider(widget.propertyId));
     final activeTenant =
-        ref.watch(activeTenantForPropertyProvider(widget.propertyId));
+        ref.watch(activeTenantsForPropertyProvider(widget.propertyId));
 
     return Scaffold(
       appBar: AppBar(title: const Text('Add tenant')),
@@ -92,7 +92,7 @@ class _TenantOnboardingScreenState
   Widget _body(
     AsyncValue<List<Property>> propertiesAsync,
     Property? property,
-    Tenant? activeTenant,
+    List<Tenant> activeTenant,
   ) {
     if (property == null) {
       if (propertiesAsync.isLoading) {
@@ -106,8 +106,8 @@ class _TenantOnboardingScreenState
       );
     }
 
-    if (activeTenant != null || property.activeTenantId != null) {
-      final name = activeTenant?.name ?? property.activeTenantName ?? 'A tenant';
+    if (activeTenant.isNotEmpty) {
+      final name = activeTenant.first.name;
       return EmptyState(
         icon: Icons.people_alt_outlined,
         title: 'Property already occupied',

@@ -50,8 +50,8 @@ class _PropertyDetailScreenState extends ConsumerState<PropertyDetailScreen> {
       );
     }
 
-    final activeTenant =
-        ref.watch(activeTenantForPropertyProvider(widget.propertyId));
+    final activeTenants =
+        ref.watch(activeTenantsForPropertyProvider(widget.propertyId));
 
     return DefaultTabController(
       length: 4,
@@ -91,7 +91,7 @@ class _PropertyDetailScreenState extends ConsumerState<PropertyDetailScreen> {
         ),
         body: TabBarView(
           children: [
-            _OverviewTab(property: property, activeTenant: activeTenant),
+            _OverviewTab(property: property, activeTenants: activeTenants),
             _TransactionsTab(propertyId: widget.propertyId),
             _HistoryTab(property: property),
             _DocumentsTab(propertyId: widget.propertyId),
@@ -191,10 +191,10 @@ enum _PropertyMenuAction { edit, archive, unarchive, delete }
 
 /// Rent + maintenance summary, tenant card and property metadata.
 class _OverviewTab extends ConsumerWidget {
-  const _OverviewTab({required this.property, required this.activeTenant});
+  const _OverviewTab({required this.property, required this.activeTenants});
 
   final Property property;
-  final Tenant? activeTenant;
+  final List<Tenant> activeTenants;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -208,7 +208,6 @@ class _OverviewTab extends ConsumerWidget {
         const <Tenant>[];
     final offline = ref.watch(isOnlineProvider).valueOrNull == false;
     final theme = Theme.of(context);
-    final active = activeTenant;
     final now = DateTime.now();
     final periodKey = Formatters.periodKey(now);
 
@@ -224,139 +223,53 @@ class _OverviewTab extends ConsumerWidget {
       if (txn.isIncome) collectedThisMonth += txn.amount;
     }
 
-    final double pendingThisMonth;
-    if (active == null) {
-      pendingThisMonth = 0;
-    } else {
-      pendingThisMonth = DueCalculator.forTenant(
-            tenant: active,
-            property: property,
-            transactions: txns,
-            month: now,
-          )?.dueAmount ??
-          0;
-    }
+    final double pendingThisMonth = activeTenants.fold<double>(
+      0,
+      (sum, tenant) => sum +
+          (DueCalculator.forTenant(
+                tenant: tenant,
+                property: property,
+                transactions: txns,
+                month: now,
+              )?.dueAmount ??
+              0),
+    );
 
     return ListView(
       padding: const EdgeInsets.fromLTRB(16, 16, 16, 96),
       children: [
         OfflineBanner(visible: offline),
         _Card(
-          onTap: active == null
+          onTap: activeTenants.isEmpty
               ? () => context.push(AppRoutes.newTenant(property.propertyId))
               : null,
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(
-                active == null ? 'No active tenant' : active.name,
-                style: theme.textTheme.titleMedium
-                    ?.copyWith(fontWeight: FontWeight.w700),
-              ),
-              const SizedBox(height: 4),
-              Text(
-                active == null
-                    ? 'This unit is currently vacant.'
-                    : [
-                        if (active.phone.isNotEmpty) active.phone,
-                        Formatters.date(active.leaseStartDate),
-                      ].join('  ·  '),
-                style: theme.textTheme.bodySmall?.copyWith(
-                  color: theme.colorScheme.onSurfaceVariant,
-                ),
-              ),
-              if (active != null && active.phone.isNotEmpty) ...[
-                const SizedBox(height: 8),
-                Row(
-                  children: [
-                    FilledButton.tonalIcon(
-                      style: FilledButton.styleFrom(
-                        minimumSize: const Size(0, 36),
-                        padding: const EdgeInsets.symmetric(
-                            horizontal: 12, vertical: 8),
-                      ),
-                      onPressed: () => CommunicationUtils.makePhoneCall(
-                        context: context,
-                        phone: active.phone,
-                      ),
-                      icon: const Icon(Icons.phone_outlined, size: 16),
-                      label: const Text('Call'),
-                    ),
-                    const SizedBox(width: 8),
-                    FilledButton.tonalIcon(
-                      style: FilledButton.styleFrom(
-                        minimumSize: const Size(0, 36),
-                        padding: const EdgeInsets.symmetric(
-                            horizontal: 12, vertical: 8),
-                      ),
-                      onPressed: () => CommunicationUtils.openWhatsApp(
-                        context: context,
-                        phone: active.phone,
-                        message: pendingThisMonth > 0
-                            ? CommunicationUtils.buildRentReminder(
-                                tenantName: active.name,
-                                propertyName: property.propertyName,
-                                amountDue: pendingThisMonth,
-                                billingPeriod:
-                                    Formatters.monthLabel(periodKey),
-                              )
-                            : null,
-                      ),
-                      icon: Icon(
-                        Icons.chat_bubble_outline,
-                        size: 16,
-                        color: context.ledgerColors.income,
-                      ),
-                      label: Text(
-                        pendingThisMonth > 0
-                            ? 'Remind on WhatsApp'
-                            : 'WhatsApp',
-                      ),
-                    ),
-                  ],
-                ),
-              ],
-              const SizedBox(height: 12),
-              if (active == null)
-                SizedBox(
-                  width: double.infinity,
-                  child: FilledButton.tonalIcon(
-                    onPressed: () => context
-                        .push(AppRoutes.newTenant(property.propertyId)),
-                    icon: const Icon(Icons.person_add_outlined, size: 18),
-                    label: const Text('Add tenant'),
-                  ),
+              if (activeTenants.isEmpty)
+                Text(
+                  'No active tenants',
+                  style: theme.textTheme.titleMedium
+                      ?.copyWith(fontWeight: FontWeight.w700),
                 )
-              else
-                Row(
-                  children: [
-                    Expanded(
-                      child: OutlinedButton.icon(
-                        onPressed: () => context.push(
-                          AppRoutes.editTenant(
-                            property.propertyId,
-                            active.tenantId,
-                          ),
-                        ),
-                        icon: const Icon(Icons.edit_outlined, size: 18),
-                        label: const Text('Edit tenant'),
+              else ...[
+                for (final tenant in activeTenants) ...[
+                  Text(
+                    tenant.name,
+                    style: theme.textTheme.titleMedium
+                        ?.copyWith(fontWeight: FontWeight.w700),
+                  ),
+                  const SizedBox(height: 4),
+                  if (tenant.phone.isNotEmpty)
+                    Text(
+                      tenant.phone,
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: theme.colorScheme.onSurfaceVariant,
                       ),
                     ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: FilledButton.tonalIcon(
-                        onPressed: () => context.push(
-                          AppRoutes.exitTenant(
-                            property.propertyId,
-                            active.tenantId,
-                          ),
-                        ),
-                        icon: const Icon(Icons.logout, size: 18),
-                        label: const Text('Exit'),
-                      ),
-                    ),
-                  ],
-                ),
+                  const SizedBox(height: 8),
+                ],
+              ],
             ],
           ),
         ),
@@ -385,26 +298,35 @@ class _OverviewTab extends ConsumerWidget {
                   label: 'Status', value: property.currentStatus.label),
               DetailRow(
                   label: 'Rent / month',
-                  value: Formatters.currency(property.baseRent)),
+                  value: Formatters.currencyShort(property.baseRent)),
               DetailRow(
                   label: 'Maintenance / month',
-                  value: Formatters.currency(property.baseMaintenance)),
-              if (active != null)
-                DetailRow(
-                  label: 'Advance deposit',
-                  value: Formatters.currency(active.advanceDepositAmount),
+                  value: Formatters.currencyShort(property.baseMaintenance)),
+              if (activeTenants.isNotEmpty)
+                Padding(
+                  padding: const EdgeInsets.only(top: 8),
+                  child: Text(
+                    '${activeTenants.length} active tenant'
+                    '${activeTenants.length == 1 ? '' : 's'}',
+                    style: theme.textTheme.bodyMedium?.copyWith(
+                      color: theme.colorScheme.onSurfaceVariant,
+                    ),
+                  ),
                 ),
-              DetailRow(
-                label: 'Potential / month',
-                value: Formatters.currency(property.monthlyPotentialRent),
-                emphasize: true,
-              ),
             ],
           ),
         ),
         const SizedBox(height: 12),
-        if (active != null) _TenantPaymentSummary(property: property, tenant: active, transactions: txns),
-        const SizedBox(height: 12),
+        if (activeTenants.isNotEmpty) ...[
+          for (final tenant in activeTenants) ...[
+            _TenantPaymentSummary(
+              property: property,
+              tenant: tenant,
+              transactions: txns,
+            ),
+            const SizedBox(height: 12),
+          ],
+        ],
         _Card(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -446,71 +368,80 @@ class _OverviewTab extends ConsumerWidget {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               SectionHeader(
-                title: 'Active tenant',
-                trailing: active == null
-                    ? null
-                    : IconButton(
-                        tooltip: 'Edit tenant details',
-                        icon: const Icon(Icons.edit_outlined, size: 20),
-                        onPressed: () => context.push(
-                          AppRoutes.editTenant(
-                            property.propertyId,
-                            active.tenantId,
-                          ),
-                        ),
-                      ),
+                title: 'Active tenants',
+                subtitle: '${activeTenants.length} on record',
               ),
-              const SizedBox(height: 8),
-              if (active == null)
+              if (activeTenants.isEmpty)
                 Text(
                   'Record the next occupant from the tenant card above.',
                   style: theme.textTheme.bodyMedium?.copyWith(
                     color: theme.colorScheme.onSurfaceVariant,
                   ),
                 )
-              else
-                Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    DetailRow(label: 'Name', value: active.name),
-                    DetailRow(
-                        label: 'Phone',
-                        value: active.phone.isEmpty ? '—' : active.phone),
-                    if ((active.email ?? '').isNotEmpty)
-                      DetailRow(label: 'Email', value: active.email!),
-                    DetailRow(
-                        label: 'Lease start',
-                        value: Formatters.date(active.leaseStartDate)),
-                    if (active.leaseEndDate != null)
+              else ...[
+                for (final tenant in activeTenants) ...[
+                  Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      DetailRow(label: 'Name', value: tenant.name),
                       DetailRow(
-                          label: 'Lease end',
-                          value: Formatters.date(active.leaseEndDate!)),
-                    DetailRow(
-                      label: 'Rent',
-                      value:
-                          Formatters.currency(active.rentFor(property.baseRent)),
-                    ),
-                    DetailRow(
-                      label: 'Maintenance',
-                      value: Formatters.currency(active.maintenanceFor(
-                          property.baseMaintenance)),
-                    ),
-                    const SizedBox(height: 12),
-                    SizedBox(
-                      width: double.infinity,
-                      child: OutlinedButton.icon(
-                        onPressed: () => context.push(
-                          AppRoutes.editTenant(
-                            property.propertyId,
-                            active.tenantId,
-                          ),
-                        ),
-                        icon: const Icon(Icons.edit_outlined, size: 18),
-                        label: const Text('Edit tenant details'),
+                          label: 'Phone',
+                          value: tenant.phone.isEmpty ? '—' : tenant.phone),
+                      if ((tenant.email ?? '').isNotEmpty)
+                        DetailRow(label: 'Email', value: tenant.email!),
+                      DetailRow(
+                          label: 'Lease start',
+                          value: Formatters.date(tenant.leaseStartDate)),
+                      if (tenant.leaseEndDate != null)
+                        DetailRow(
+                            label: 'Lease end',
+                            value: Formatters.date(tenant.leaseEndDate!)),
+                      DetailRow(
+                        label: 'Rent',
+                        value: Formatters.currency(
+                            tenant.rentFor(property.baseRent)),
                       ),
-                    ),
-                  ],
-                ),
+                      DetailRow(
+                        label: 'Maintenance',
+                        value: Formatters.currency(
+                          tenant.maintenanceFor(property.baseMaintenance),
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: OutlinedButton.icon(
+                              onPressed: () => context.push(
+                                AppRoutes.editTenant(
+                                  property.propertyId,
+                                  tenant.tenantId,
+                                ),
+                              ),
+                              icon: const Icon(Icons.edit_outlined, size: 18),
+                              label: const Text('Edit'),
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: FilledButton.tonalIcon(
+                              onPressed: () => context.push(
+                                AppRoutes.exitTenant(
+                                  property.propertyId,
+                                  tenant.tenantId,
+                                ),
+                              ),
+                              icon: const Icon(Icons.logout, size: 18),
+                              label: const Text('Exit'),
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 12),
+                    ],
+                  ),
+                ],
+              ],
             ],
           ),
         ),

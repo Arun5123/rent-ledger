@@ -39,41 +39,16 @@ final propertyTenantsProvider =
   return ref.watch(tenantRepositoryProvider).watchTenants(uid, propertyId);
 });
 
-/// The tenant currently occupying a property, if any.
-final activeTenantForPropertyProvider =
-    Provider.family<Tenant?, String>((ref, propertyId) {
-  final property = ref.watch(propertyProvider(propertyId));
-  final activeId = property?.activeTenantId;
-
-  // 1. Try property-scoped tenants subcollection
-  final tenants = ref.watch(propertyTenantsProvider(propertyId)).valueOrNull;
-  if (tenants != null && tenants.isNotEmpty) {
-    for (final tenant in tenants) {
-      if (tenant.isActive) return tenant;
-    }
-    if (activeId != null) {
-      for (final tenant in tenants) {
-        if (tenant.tenantId == activeId) return tenant;
-      }
-    }
-  }
-
-  // 2. Fall back to allTenantsProvider (already warm from dashboard)
-  final all = ref.watch(allTenantsProvider).valueOrNull;
-  if (all != null && all.isNotEmpty) {
-    for (final tenant in all) {
-      if (tenant.propertyId == propertyId && tenant.isActive) return tenant;
-    }
-    if (activeId != null) {
-      for (final tenant in all) {
-        if (tenant.propertyId == propertyId && tenant.tenantId == activeId) {
-          return tenant;
-        }
-      }
-    }
-  }
-
-  return null;
+/// All tenants currently occupying a property, newest first.
+final activeTenantsForPropertyProvider =
+    Provider.family<List<Tenant>, String>((ref, propertyId) {
+  final tenants =
+      ref.watch(propertyTenantsProvider(propertyId)).valueOrNull ??
+          const <Tenant>[];
+  return tenants
+      .where((tenant) => tenant.isActive)
+      .toList(growable: false)
+    ..sort((a, b) => b.leaseStartDate.compareTo(a.leaseStartDate));
 });
 
 /// Record key for tenant lookups: `(propertyId, tenantId)`.

@@ -28,7 +28,6 @@ void main() {
       electricityBillingType: ElectricityBillingType.FIXED,
       fixedEbAmount: 500,
       baseRent: 10000,
-      activeTenantId: 't1',
       createdAt: now,
       updatedAt: now,
     );

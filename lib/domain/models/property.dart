@@ -11,8 +11,6 @@ class Property {
     this.pincode,
     this.type = PropertyType.APARTMENT,
     this.currentStatus = PropertyStatus.VACANT,
-    this.activeTenantId,
-    this.activeTenantName,
     this.baseRent = 0,
     this.baseMaintenance = 0,
     this.electricityBillingType = ElectricityBillingType.SUB_METER,
@@ -33,10 +31,6 @@ class Property {
   final String? pincode;
   final PropertyType type;
   final PropertyStatus currentStatus;
-
-  /// Denormalised pointer to the active tenant so list screens need one read.
-  final String? activeTenantId;
-  final String? activeTenantName;
 
   final double baseRent;
   final double baseMaintenance;
@@ -81,8 +75,6 @@ class Property {
         json['currentStatus'],
         PropertyStatus.VACANT,
       ),
-      activeTenantId: JsonUtils.toNullableStr(json['activeTenantId']),
-      activeTenantName: JsonUtils.toNullableStr(json['activeTenantName']),
       baseRent: JsonUtils.toDouble(json['baseRent']),
       baseMaintenance: JsonUtils.toDouble(json['baseMaintenance']),
       electricityBillingType: enumFromName(
@@ -109,8 +101,6 @@ class Property {
         'pincode': pincode,
         'type': type.name,
         'currentStatus': currentStatus.name,
-        'activeTenantId': activeTenantId,
-        'activeTenantName': activeTenantName,
         'baseRent': JsonUtils.money(baseRent),
         'baseMaintenance': JsonUtils.money(baseMaintenance),
         'electricityBillingType': electricityBillingType.name,
@@ -131,8 +121,6 @@ class Property {
     String? pincode,
     PropertyType? type,
     PropertyStatus? currentStatus,
-    String? activeTenantId,
-    String? activeTenantName,
     double? baseRent,
     double? baseMaintenance,
     ElectricityBillingType? electricityBillingType,
@@ -152,8 +140,6 @@ class Property {
         pincode: pincode ?? this.pincode,
         type: type ?? this.type,
         currentStatus: currentStatus ?? this.currentStatus,
-        activeTenantId: activeTenantId ?? this.activeTenantId,
-        activeTenantName: activeTenantName ?? this.activeTenantName,
         baseRent: baseRent ?? this.baseRent,
         baseMaintenance: baseMaintenance ?? this.baseMaintenance,
         electricityBillingType: electricityBillingType ?? this.electricityBillingType,
@@ -169,7 +155,7 @@ class Property {
       );
 
   /// Clears the tenant pointer when a tenant exits.
-  Property withoutActiveTenant({PropertyStatus? status}) => Property(
+  Property vacated({PropertyStatus? status}) => Property(
         propertyId: propertyId,
         propertyName: propertyName,
         address: address,
@@ -177,8 +163,6 @@ class Property {
         pincode: pincode,
         type: type,
         currentStatus: status ?? PropertyStatus.VACANT,
-        activeTenantId: null,
-        activeTenantName: null,
         baseRent: baseRent,
         baseMaintenance: baseMaintenance,
         electricityBillingType: electricityBillingType,
@@ -197,15 +181,13 @@ class Property {
       other is Property &&
       other.propertyId == propertyId &&
       other.updatedAt == updatedAt &&
-      other.currentStatus == currentStatus &&
-      other.activeTenantId == activeTenantId;
+      other.currentStatus == currentStatus;
 
   @override
   int get hashCode => Object.hash(
         propertyId,
         updatedAt,
         currentStatus,
-        activeTenantId,
       );
 
   @override
