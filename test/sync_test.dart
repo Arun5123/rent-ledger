@@ -54,15 +54,11 @@ void main() {
 
       // Simulate two devices sending the same transaction
       // In real Firestore, each write creates a new document snapshot
-      // The rollUp counts all transactions in the input list
       final allTransactions = [
         tx1,
         tx1, // Duplicate from second device
       ];
 
-      // Rollup processes all transactions in the list
-      // Deduplication happens at Firestore query level (by transactionId field)
-      // not at rollUp level
       final ledger = LedgerCalculator.rollUp(
         properties: [property],
         tenants: [tenant],
@@ -70,9 +66,35 @@ void main() {
         month: now,
       );
 
-      // rollUp counts all items in the list
-      expect(ledger.transactionCount, 2);
-      expect(ledger.totalRentCollected, 30000.0); // Both transactions counted
+      expect(ledger.transactionCount, 1);
+      expect(ledger.totalRentCollected, 15000.0);
+    });
+
+    test('uses transaction category for non-recurring amounts', () {
+      final refund = LedgerTransaction(
+        transactionId: 'refund-001',
+        propertyId: 'p1',
+        ownerId: 'u1',
+        type: TransactionType.ADVANCE_REFUND,
+        category: TransactionCategory.INCOME,
+        amount: 2500,
+        billingPeriod: '2026-10',
+        recordedAt: DateTime(2026, 10, 12),
+        createdBy: 'u1',
+        createdAt: DateTime(2026, 10, 12),
+      );
+
+      final ledger = LedgerCalculator.rollUp(
+        properties: [property],
+        tenants: [tenant],
+        transactions: [refund],
+        month: now,
+      );
+
+      expect(ledger.totalOtherIncome, 2500.0);
+      expect(ledger.totalExpensesIncurred, 0.0);
+      expect(ledger.propertyBreakdown['p1']!.otherIncome, 2500.0);
+      expect(ledger.propertyBreakdown['p1']!.expenses, 0.0);
     });
 
     test('rollup correctly aggregates transactions by property', () {
@@ -176,7 +198,8 @@ void main() {
       expect(merged.updatedAt, DateTime(2026, 10, 15, 11, 0, 0));
     });
 
-    test('transaction ordering preserves chronological sequence after sync', () {
+    test('transaction ordering preserves chronological sequence after sync',
+        () {
       final tx1 = LedgerTransaction(
         transactionId: 'rent-001',
         propertyId: 'p1',
@@ -209,7 +232,8 @@ void main() {
       final unordered = [tx2, tx1];
 
       // Sort by createdAt for consistent ordering
-      final ordered = [...unordered]..sort((a, b) => a.createdAt.compareTo(b.createdAt));
+      final ordered = [...unordered]
+        ..sort((a, b) => a.createdAt.compareTo(b.createdAt));
 
       expect(ordered.first.transactionId, 'rent-001');
       expect(ordered.last.transactionId, 'eb-001');
@@ -306,7 +330,8 @@ void main() {
       // Results should be identical
       expect(ledger1.totalRentCollected, ledger2.totalRentCollected);
       expect(ledger1.totalEbCollected, ledger2.totalEbCollected);
-      expect(ledger1.totalMaintenanceCollected, ledger2.totalMaintenanceCollected);
+      expect(
+          ledger1.totalMaintenanceCollected, ledger2.totalMaintenanceCollected);
       expect(ledger1.transactionCount, ledger2.transactionCount);
       expect(ledger1.netOperatingIncome, ledger2.netOperatingIncome);
     });
@@ -343,7 +368,8 @@ void main() {
       // - cacheSizeBytes: Settings.CACHE_SIZE_UNLIMITED
 
       // Test that this configuration enables offline-first behavior
-      final expectedCacheBehavior = 'local cache persists transactions and queries';
+      final expectedCacheBehavior =
+          'local cache persists transactions and queries';
       expect(expectedCacheBehavior, isNotEmpty);
     });
 

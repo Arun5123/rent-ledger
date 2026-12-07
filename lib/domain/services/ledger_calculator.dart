@@ -285,6 +285,9 @@ abstract final class LedgerCalculator {
   }) {
     final start = Formatters.monthStart(month);
     final period = Formatters.periodKey(start);
+    final periodTransactions = _deduplicateTransactions(
+      transactions.where((txn) => txn.billingPeriod == period),
+    );
     final activeProperties =
         properties.where((property) => !property.isArchived).toList();
 
@@ -305,8 +308,7 @@ abstract final class LedgerCalculator {
       for (final p in activeProperties) p.propertyId: p.propertyName,
     };
 
-    for (final txn in transactions) {
-      if (txn.billingPeriod != period) continue;
+    for (final txn in periodTransactions) {
       if (!breakdown.containsKey(txn.propertyId)) continue;
       if (txn.isWaiver) {
         count++;
@@ -334,11 +336,12 @@ abstract final class LedgerCalculator {
           m += txn.amount;
         case TransactionType.EB_BILL:
           e += txn.amount;
-        case TransactionType.ADVANCE_REFUND:
-        case TransactionType.PROPERTY_EXPENSE:
-          x += txn.amount;
         default:
-          o += txn.amount;
+          if (txn.isIncome) {
+            o += txn.amount;
+          } else {
+            x += txn.amount;
+          }
       }
 
       breakdown[txn.propertyId] = PropertyLedgerSummary(
@@ -392,9 +395,8 @@ abstract final class LedgerCalculator {
             daysInPeriod *
             daysOccupied,
       );
-      final collected = transactions
+      final collected = periodTransactions
           .where((txn) =>
-              txn.billingPeriod == period &&
               txn.tenantId == tenant.tenantId &&
               (txn.type == TransactionType.RENT_PAYMENT ||
                   txn.type == TransactionType.MAINTENANCE_FEE))
@@ -421,5 +423,20 @@ abstract final class LedgerCalculator {
       transactionCount: count,
       updatedAt: DateTime.now(),
     );
+  }
+
+  static List<LedgerTransaction> _deduplicateTransactions(
+    Iterable<LedgerTransaction> transactions,
+  ) {
+    final unique = <String, LedgerTransaction>{};
+    var index = 0;
+    for (final txn in transactions) {
+      final key = txn.transactionId.isNotEmpty
+          ? '${txn.propertyId}:${txn.transactionId}'
+          : '${txn.propertyId}-$index';
+      unique[key] = txn;
+      index++;
+    }
+    return unique.values.toList(growable: false);
   }
 }
