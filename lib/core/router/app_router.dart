@@ -16,6 +16,7 @@ import '../../presentation/screens/splash_screen.dart';
 import '../../presentation/screens/tenants/tenant_edit_screen.dart';
 import '../../presentation/screens/tenants/tenant_exit_wizard_screen.dart';
 import '../../presentation/screens/tenants/tenant_history_screen.dart';
+import '../../presentation/screens/tenants/tenant_rent_history_screen.dart';
 import '../../providers/app_providers.dart';
 import '../../providers/auth_providers.dart';
 
@@ -45,6 +46,9 @@ abstract final class AppRoutes {
 
   static String exitTenant(String propertyId, String tenantId) =>
       '/properties/$propertyId/tenants/$tenantId/exit';
+
+  static String tenantHistory(String tenantId) =>
+      '/tenants/$tenantId/history';
 }
 
 final _rootNavigatorKey = GlobalKey<NavigatorState>();
@@ -157,6 +161,13 @@ final appRouterProvider = Provider<GoRouter>((ref) {
                         parentNavigatorKey: _rootNavigatorKey,
                         builder: (context, state) => TenantExitWizardScreen(
                           propertyId: state.pathParameters['propertyId']!,
+                          tenantId: state.pathParameters['tenantId']!,
+                        ),
+                      ),
+                      GoRoute(
+                        path: 'tenants/:tenantId/history',
+                        parentNavigatorKey: _rootNavigatorKey,
+                        builder: (context, state) => TenantRentHistoryScreen(
                           tenantId: state.pathParameters['tenantId']!,
                         ),
                       ),

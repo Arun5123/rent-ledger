@@ -826,6 +826,16 @@ class _HistoryTab extends ConsumerWidget {
                       Expanded(
                         child: OutlinedButton.icon(
                           onPressed: () => context.push(
+                            AppRoutes.tenantHistory(tenant.tenantId),
+                          ),
+                          icon: const Icon(Icons.history, size: 18),
+                          label: const Text('Rent history'),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: OutlinedButton.icon(
+                          onPressed: () => context.push(
                             AppRoutes.editTenant(
                               property.propertyId,
                               tenant.tenantId,
