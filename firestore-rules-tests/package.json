@@ -9,6 +9,7 @@
   "dependencies": {
     "@firebase/rules-unit-testing": "^3.0.0",
     "firebase-admin": "^12.3.0",
+    "firebase": "^10.14.1",
     "jest": "^29.7.0"
   },
   "devDependencies": {

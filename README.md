@@ -48,17 +48,18 @@ flutter build apk --release         # Build APK
 flutter test
 ```
 
-For the Firestore multi-device sync integration test, start the Firestore
-emulator and run:
+For the Firestore multi-device sync integration test, start the Auth and
+Firestore emulators and run:
 
 ```bash
-firebase emulators:exec --only firestore \
-  'FIRESTORE_EMULATOR_HOST=127.0.0.1:8080 flutter test test/firestore_multi_device_sync_test.dart'
+firebase emulators:exec --only auth,firestore \
+  'npm --prefix firestore-rules-tests test -- --runInBand multi-device-sync.test.ts'
 ```
 
-The emulator test is skipped in normal test runs unless
-`FIRESTORE_EMULATOR_HOST` is set. It uses two independent Firebase app clients
-to verify that a write from one device appears in the other's snapshot stream.
+The test uses two independent Firebase app clients and the Auth emulator to
+verify authenticated writes in both directions through the other device's
+snapshot stream. It is intentionally run separately from `flutter test`
+because Firebase host channels are unavailable in Flutter's unit-test runner.
 
 ## Conventions
 
