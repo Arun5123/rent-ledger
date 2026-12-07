@@ -4,6 +4,8 @@ import 'package:rentledger/domain/models/report.dart';
 import 'package:timezone/data/latest.dart' as tz;
 import 'package:timezone/timezone.dart' as tz;
 
+enum NotificationPermissionState { denied, allowed }
+
 /// Schedules local rent-due reminders so the landlord never misses an
 /// unpaid tenant due.
 ///
@@ -28,6 +30,10 @@ final class NotificationService {
   bool _initialized = false;
   bool _notificationsAllowed = true;
   bool _exactAlarmsAllowed = true;
+
+  NotificationPermissionState get permissionState => _notificationsAllowed
+      ? NotificationPermissionState.allowed
+      : NotificationPermissionState.denied;
 
   /// Invoked when the user taps a due-reminder notification.
   void Function()? onReminderTapped;
@@ -68,19 +74,35 @@ final class NotificationService {
 
     final android = _plugin.resolvePlatformSpecificImplementation<
         AndroidFlutterLocalNotificationsPlugin>();
-    await android?.requestNotificationsPermission();
-    _notificationsAllowed = await android?.areNotificationsEnabled() ?? true;
-    if (_notificationsAllowed) {
-      await android?.requestExactAlarmsPermission();
-      _exactAlarmsAllowed =
-          await android?.canScheduleExactNotifications() ?? true;
+    if (android != null) {
+      final requestedNotifications =
+          await android.requestNotificationsPermission();
+      final notificationsEnabled = await android.areNotificationsEnabled();
+      _notificationsAllowed = permissionGranted(
+        requested: requestedNotifications,
+        enabled: notificationsEnabled,
+      );
+
+      if (_notificationsAllowed) {
+        final exactPermission = await android.canScheduleExactNotifications();
+        if (exactPermission == false) {
+          final requestedExact = await android.requestExactAlarmsPermission();
+          _exactAlarmsAllowed = requestedExact ??
+              await android.canScheduleExactNotifications() ??
+              false;
+        } else {
+          _exactAlarmsAllowed = exactPermission ?? true;
+        }
+      } else {
+        _exactAlarmsAllowed = false;
+      }
     }
 
     final ios = _plugin.resolvePlatformSpecificImplementation<
         IOSFlutterLocalNotificationsPlugin>();
-    _notificationsAllowed =
-        await ios?.requestPermissions(sound: true, alert: true, badge: true) ??
-            _notificationsAllowed;
+    final iosPermission =
+        await ios?.requestPermissions(sound: true, alert: true, badge: true);
+    if (iosPermission != null) _notificationsAllowed = iosPermission;
 
     _initialized = true;
     return _notificationsAllowed;
@@ -184,6 +206,14 @@ final class NotificationService {
   /// inexact delivery time without requiring the special-access permission.
   AndroidScheduleMode get scheduleMode =>
       scheduleModeFor(exactAlarmsAllowed: _exactAlarmsAllowed);
+
+  static bool permissionGranted({
+    required bool? requested,
+    required bool? enabled,
+  }) {
+    if (requested == false || enabled == false) return false;
+    return requested ?? enabled ?? true;
+  }
 
   static AndroidScheduleMode scheduleModeFor({
     required bool exactAlarmsAllowed,
