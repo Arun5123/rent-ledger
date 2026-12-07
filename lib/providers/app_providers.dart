@@ -18,6 +18,8 @@ import '../data/services/export_file_saver.dart';
 import '../data/services/local_preferences.dart';
 import '../data/services/report_exporters.dart';
 import '../data/services/settlement_statement_pdf.dart';
+import '../data/services/tenant_statement_pdf.dart';
+import '../data/services/tenant_statement_csv.dart';
 import '../domain/models/enums.dart';
 import '../domain/repositories/repositories.dart';
 
@@ -160,4 +162,14 @@ final reportExporterProvider = Provider.family<ReportExporter, ExportFormat>(
 
 final settlementStatementBuilderProvider = Provider<SettlementStatementBuilder>(
   (ref) => const SettlementStatementPdfBuilder(),
+);
+
+/// Provider for tenant statement PDF builder.
+final tenantStatementPdfBuilderProvider = Provider<TenantStatementPdfBuilder>(
+  (ref) => const TenantStatementPdfBuilder(),
+);
+
+/// Provider for tenant statement CSV exporter.
+final tenantStatementCsvExporterProvider = Provider<TenantStatementCsvExporter>(
+  (ref) => const TenantStatementCsvExporter(),
 );

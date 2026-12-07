@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -12,25 +14,109 @@ import '../../../domain/models/enums.dart';
 import '../../../presentation/screens/transactions/transaction_entry_sheet.dart';
 import '../../../providers/tenant_providers.dart';
 import '../../../providers/transaction_providers.dart';
+import '../../../providers/app_providers.dart';
+import '../../../providers/property_providers.dart';
 
 /// Shows every payment, adjustment, refund and pending amount for a tenant
 /// in date order (newest first).
-class TenantRentHistoryScreen extends ConsumerWidget {
+class TenantRentHistoryScreen extends ConsumerStatefulWidget {
   const TenantRentHistoryScreen({super.key, required this.tenantId});
 
   final String tenantId;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<TenantRentHistoryScreen> createState() => _TenantRentHistoryScreenState();
+}
+
+class _TenantRentHistoryScreenState extends ConsumerState<TenantRentHistoryScreen> {
+  ExportFormat? _exporting;
+
+  Future<void> _exportTenantStatement(ExportFormat format) async {
+    final export = format;
+    if (export == null) return;
+    
+    if (!mounted) return;
+    setState(() => _exporting = format);
+    
+    try {
+      final allTenantsAsync = ref.watch(allTenantsProvider);
+      final allTenants = allTenantsAsync.valueOrNull ?? const <Tenant>[];
+      final tenant = allTenants.firstWhere(
+        (t) => t.tenantId == widget.tenantId,
+        orElse: () => throw Exception('Tenant not found'),
+      );
+      
+      final property = ref.watch(propertyProvider(tenant.propertyId));
+      
+      if (property == null) {
+        if (!mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Property not found. Cannot export.')),
+        );
+        return;
+      }
+      
+      final transactions = ref.watch(tenantTransactionsProvider(widget.tenantId));
+      
+      Uint8List bytes;
+      
+      if (format == ExportFormat.PDF) {
+        final builder = ref.read(tenantStatementPdfBuilderProvider);
+        bytes = await builder.build(
+          property: property,
+          tenant: tenant,
+          transactions: transactions,
+        );
+      } else if (format == ExportFormat.CSV) {
+        final exporter = ref.read(tenantStatementCsvExporterProvider);
+        bytes = exporter.build(transactions);
+      } else {
+        if (!mounted) return;
+        setState(() => _exporting = null);
+        return;
+      }
+      
+      final saver = ref.read(exportFileSaverProvider);
+      final now = DateTime.now();
+      final sanitizedName = tenant.name.replaceAll(RegExp('[^A-Za-z0-9]+'), '_');
+      final fileName = format == ExportFormat.PDF
+          ? 'Tenant_Statement_${Formatters.monthLabel(Formatters.periodKey(now))}.pdf'
+          : '${sanitizedName}_transactions.csv';
+      
+      final path = await saver.save(
+        fileName: fileName,
+        bytes: bytes,
+      );
+      
+      if (!mounted) return;
+      await saver.share(
+        filePath: path,
+        subject: 'Tenant Statement - ${tenant.name}',
+        text: 'Transaction history for ${tenant.name} at ${property.propertyName}',
+      );
+    } catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Could not export: ${error.toString()}')),
+      );
+    } finally {
+      if (mounted) {
+        setState(() => _exporting = null);
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final allTenantsAsync = ref.watch(allTenantsProvider);
+    final allTenants = allTenantsAsync.valueOrNull ?? const <Tenant>[];
     
     Tenant tenant;
     try {
-      final allTenants = allTenantsAsync.valueOrNull ?? const <Tenant>[];
       tenant = allTenants.firstWhere(
-        (t) => t.tenantId == tenantId,
+        (t) => t.tenantId == widget.tenantId,
         orElse: () => Tenant(
-          tenantId: tenantId,
+          tenantId: widget.tenantId,
           propertyId: '',
           ownerId: '',
           name: 'Unknown',
@@ -43,7 +129,7 @@ class TenantRentHistoryScreen extends ConsumerWidget {
       );
     } catch (_) {
       tenant = Tenant(
-        tenantId: tenantId,
+        tenantId: widget.tenantId,
         propertyId: '',
         ownerId: '',
         name: 'Unknown',
@@ -55,7 +141,7 @@ class TenantRentHistoryScreen extends ConsumerWidget {
       );
     }
 
-    final transactions = ref.watch(tenantTransactionsProvider(tenantId));
+    final transactions = ref.watch(tenantTransactionsProvider(widget.tenantId));
     
     // Calculate totals
     double totalIncome = 0;
@@ -78,6 +164,8 @@ class TenantRentHistoryScreen extends ConsumerWidget {
               tooltip: 'Back to property',
               onPressed: () => context.go(AppRoutes.property(tenant.propertyId)),
             ),
+          _exportButton(ExportFormat.PDF),
+          _exportButton(ExportFormat.CSV),
         ],
       ),
       body: Column(
@@ -114,6 +202,27 @@ class TenantRentHistoryScreen extends ConsumerWidget {
       ),
     );
   }
+
+  Widget _exportButton(ExportFormat format) {
+    final busy = _exporting == format;
+    return IconButton(
+      tooltip: 'Export as ${format.label}',
+      icon: busy
+          ? const SizedBox(
+              width: 16,
+              height: 16,
+              child: CircularProgressIndicator(strokeWidth: 2),
+            )
+          : Icon(_iconFor(format), size: 22),
+      onPressed: () => _exportTenantStatement(format),
+    );
+  }
+
+  IconData _iconFor(ExportFormat format) => switch (format) {
+    ExportFormat.PDF => Icons.picture_as_pdf_outlined,
+    ExportFormat.CSV => Icons.description_outlined,
+    ExportFormat.EXCEL => Icons.grid_on_outlined,
+  };
 }
 
 class _SummaryCard extends StatelessWidget {
