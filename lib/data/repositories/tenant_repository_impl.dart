@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:math' as math;
 
 import 'package:cloud_firestore/cloud_firestore.dart';
 
@@ -10,6 +9,7 @@ import '../../domain/models/ledger_transaction.dart';
 import '../../domain/models/property.dart';
 import '../../domain/models/tenant.dart';
 import '../../domain/repositories/repositories.dart';
+import '../../domain/services/exit_settlement_validator.dart';
 import 'offline_mutation_queue.dart';
 import 'repository_guard.dart';
 
@@ -305,6 +305,16 @@ class FirestoreTenantRepository implements TenantRepository {
           if (!tenantSnapshot.exists) {
             throw const AppException('That tenant record no longer exists.');
           }
+          final tenantData = tenantSnapshot.data()!;
+          ExitSettlementValidator.validateNotExited(
+            status: enumFromName(
+              TenantStatus.values,
+              tenantData['status'],
+              TenantStatus.ACTIVE,
+            ),
+            hasExitDetails: tenantData['exitDetails'] != null,
+          );
+          ExitSettlementValidator.validateExit(details);
 
           transaction.update(tenantRef, <String, dynamic>{
             'status': TenantStatus.EXITED.name,
@@ -384,11 +394,6 @@ class FirestoreTenantRepository implements TenantRepository {
     String? notes,
   }) =>
       guardAsync(() async {
-        final exit = tenant.exitDetails;
-        if (exit == null) {
-          throw const AppException('Tenant has no exit settlement records.');
-        }
-
         final tenantRef = _db
             .collection('users')
             .doc(uid)
@@ -405,35 +410,48 @@ class FirestoreTenantRepository implements TenantRepository {
             .collection('transactions')
             .doc();
 
-        final remainingDue =
-            math.max(0.0, exit.amountDueFromTenant - amountPaid);
-        final totalPaid = exit.amountPaidByTenant + amountPaid;
-        final updatedExit = exit.copyWith(
-          amountDueFromTenant: remainingDue,
-          amountPaidByTenant: totalPaid,
-        );
-
-        final now = DateTime.now();
-        final payment = LedgerTransaction(
-          transactionId: paymentRef.id,
-          propertyId: tenant.propertyId,
-          ownerId: uid,
-          tenantId: tenant.tenantId,
-          tenantName: tenant.name,
-          type: TransactionType.RENT_PAYMENT,
-          category: TransactionCategory.INCOME,
-          amount: amountPaid,
-          paymentMethod: paymentMethod,
-          billingPeriod: _periodKey(now),
-          notes: notes?.isNotEmpty == true
-              ? notes
-              : 'Post-exit settlement payment received from tenant',
-          recordedAt: now,
-          createdBy: uid,
-          createdAt: now,
-        );
-
         await _db.runTransaction((transaction) async {
+          final tenantSnapshot = await transaction.get(tenantRef);
+          if (!tenantSnapshot.exists) {
+            throw const AppException('That tenant record no longer exists.');
+          }
+          final storedTenant = Tenant.fromJson(
+            tenant.tenantId,
+            tenantSnapshot.data()!,
+          );
+          final exit = storedTenant.exitDetails;
+          if (exit == null || !storedTenant.isExited) {
+            throw const AppException('Tenant has no exit settlement records.');
+          }
+          ExitSettlementValidator.validatePostExitPayment(
+            details: exit,
+            status: storedTenant.status,
+            amountPaid: amountPaid,
+          );
+          final remainingDue = exit.amountDueFromTenant - amountPaid;
+          final updatedExit = exit.copyWith(
+            amountDueFromTenant: remainingDue,
+            amountPaidByTenant: exit.amountPaidByTenant + amountPaid,
+          );
+          final now = DateTime.now();
+          final payment = LedgerTransaction(
+            transactionId: paymentRef.id,
+            propertyId: tenant.propertyId,
+            ownerId: uid,
+            tenantId: tenant.tenantId,
+            tenantName: storedTenant.name,
+            type: TransactionType.RENT_PAYMENT,
+            category: TransactionCategory.INCOME,
+            amount: amountPaid,
+            paymentMethod: paymentMethod,
+            billingPeriod: _periodKey(now),
+            notes: notes?.isNotEmpty == true
+                ? notes
+                : 'Post-exit settlement payment received from tenant',
+            recordedAt: now,
+            createdBy: uid,
+            createdAt: now,
+          );
           transaction.update(tenantRef, <String, dynamic>{
             'exitDetails': updatedExit.toJson(),
             'updatedAt': FieldValue.serverTimestamp(),
