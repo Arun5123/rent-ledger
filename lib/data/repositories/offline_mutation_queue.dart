@@ -1,18 +1,24 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+
+import '../services/offline_attachment_store.dart';
 
 class OfflineMutationQueue {
   OfflineMutationQueue({
     FirebaseFirestore? firestore,
     SharedPreferences? preferences,
     this.userId,
+    OfflineAttachmentStore? attachmentStore,
   })  : _db = firestore,
         _preferences = preferences == null
             ? SharedPreferences.getInstance()
-            : Future<SharedPreferences>.value(preferences);
+            : Future<SharedPreferences>.value(preferences),
+        _attachmentStore = attachmentStore ??
+            OfflineAttachmentStore(userId: userId, preferences: preferences);
 
   static const _storageKeyPrefix = 'offline_mutation_queue';
   static const maxStoredMutations = 100;
@@ -21,6 +27,7 @@ class OfflineMutationQueue {
   final FirebaseFirestore? _db;
   final Future<SharedPreferences> _preferences;
   final String? userId;
+  final OfflineAttachmentStore _attachmentStore;
   Future<void> _writeLock = Future<void>.value();
 
   String get _storageKey =>
@@ -40,14 +47,28 @@ class OfflineMutationQueue {
     ).asyncMap((value) => value);
   }
 
-  Future<void> enqueueBatch(List<QueuedFirestoreWrite> writes) async {
+  Future<void> enqueueBatch(
+    List<QueuedFirestoreWrite> writes, {
+    List<OfflineAttachment> attachments = const <OfflineAttachment>[],
+  }) async {
     if (writes.isEmpty) return;
+    for (final attachment in attachments) {
+      final bytes = await attachmentStoreBytes(attachment);
+      await _attachmentStore.save(
+        id: attachment.id,
+        path: attachment.path,
+        bytes: bytes,
+        contentType: attachment.contentType,
+      );
+    }
     await _synchronized(() async {
       final mutations = await _read();
       mutations.add(
         QueuedFirestoreMutation(
           id: _newMutationId(),
           writes: writes,
+          attachments:
+              attachments.map((item) => item.id).toList(growable: false),
           createdAt: DateTime.now().toUtc(),
         ),
       );
@@ -59,14 +80,22 @@ class OfflineMutationQueue {
     });
   }
 
+  Future<Uint8List> attachmentStoreBytes(OfflineAttachment attachment) async {
+    final bytes = await _attachmentStore.readBytes(attachment.id);
+    if (bytes == null) {
+      throw StateError('Offline attachment ${attachment.id} was not persisted');
+    }
+    return bytes;
+  }
+
   Future<int> flush() async {
     final db = _db;
     if (db == null) return 0;
     var flushed = 0;
     await _synchronized(() async {
       final mutations = await _read();
-      while (mutations.any(
-          (mutation) => mutation.status == MutationStatus.pending)) {
+      while (mutations
+          .any((mutation) => mutation.status == MutationStatus.pending)) {
         final index = mutations.indexWhere(
           (mutation) => mutation.status == MutationStatus.pending,
         );
@@ -100,7 +129,8 @@ class OfflineMutationQueue {
   Future<void> retry(String mutationId) async {
     await _synchronized(() async {
       final mutations = await _read();
-      final index = mutations.indexWhere((mutation) => mutation.id == mutationId);
+      final index =
+          mutations.indexWhere((mutation) => mutation.id == mutationId);
       if (index == -1) return;
       mutations[index] = mutations[index].copyWith(
         status: MutationStatus.pending,
@@ -194,8 +224,7 @@ class OfflineMutationQueue {
         'unavailable',
       }.contains(error.code);
 
-  static bool isConflictError(FirebaseException error) =>
-      const <String>{
+  static bool isConflictError(FirebaseException error) => const <String>{
         'already-exists',
         'failed-precondition',
         'not-found',
@@ -313,6 +342,7 @@ class QueuedFirestoreMutation {
     this.lastError,
     this.createdAt,
     this.updatedAt,
+    this.attachments = const <String>[],
   });
 
   final String id;
@@ -322,6 +352,7 @@ class QueuedFirestoreMutation {
   final String? lastError;
   final DateTime? createdAt;
   final DateTime? updatedAt;
+  final List<String> attachments;
 
   QueuedFirestoreMutation copyWith({
     String? id,
@@ -331,7 +362,8 @@ class QueuedFirestoreMutation {
     bool clearLastError = false,
     DateTime? createdAt,
     DateTime? updatedAt,
-  }) => QueuedFirestoreMutation(
+  }) =>
+      QueuedFirestoreMutation(
         id: id ?? this.id,
         writes: writes,
         status: status ?? this.status,
@@ -339,6 +371,7 @@ class QueuedFirestoreMutation {
         lastError: clearLastError ? null : lastError ?? this.lastError,
         createdAt: createdAt ?? this.createdAt,
         updatedAt: updatedAt ?? this.updatedAt,
+        attachments: attachments,
       );
 
   factory QueuedFirestoreMutation.fromJson(Map<String, dynamic> json) =>
@@ -357,6 +390,9 @@ class QueuedFirestoreMutation {
         lastError: json['lastError'] as String?,
         createdAt: _parseDate(json['createdAt']),
         updatedAt: _parseDate(json['updatedAt']),
+        attachments: (json['attachments'] as List? ?? const [])
+            .whereType<String>()
+            .toList(growable: false),
       );
 
   static DateTime? _parseDate(Object? value) =>
@@ -370,5 +406,6 @@ class QueuedFirestoreMutation {
         if (lastError != null) 'lastError': lastError,
         if (createdAt != null) 'createdAt': createdAt!.toIso8601String(),
         if (updatedAt != null) 'updatedAt': updatedAt!.toIso8601String(),
+        if (attachments.isNotEmpty) 'attachments': attachments,
       };
 }

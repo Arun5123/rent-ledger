@@ -1,9 +1,11 @@
 import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:rentledger/data/repositories/offline_mutation_queue.dart';
+import 'package:rentledger/data/services/offline_attachment_store.dart';
 
 void main() {
   group('OfflineMutationQueue', () {
@@ -149,6 +151,64 @@ void main() {
       expect(restored.lastError, 'permission denied');
     });
 
+    test('persists compressed attachments before queuing a mutation', () async {
+      final store = OfflineAttachmentStore(
+        userId: 'u1',
+        preferences: preferences,
+      );
+      await store.save(
+        id: 'receipt-1',
+        path: 'users/u1/receipts/receipt-1.jpg',
+        bytes:
+            Uint8List.fromList(List<int>.generate(512, (index) => index % 17)),
+        contentType: 'image/jpeg',
+      );
+      final attachment = (await store.pending).single;
+      final queue = OfflineMutationQueue(
+        preferences: preferences,
+        userId: 'u1',
+        attachmentStore: store,
+      );
+
+      await queue.enqueueBatch(
+        const <QueuedFirestoreWrite>[
+          QueuedFirestoreWrite(
+            path: 'users/u1/transactions/t1',
+            operation: QueuedWriteOperation.set,
+          ),
+        ],
+        attachments: <OfflineAttachment>[attachment],
+      );
+
+      final restored = OfflineAttachmentStore(
+        userId: 'u1',
+        preferences: preferences,
+      );
+      expect(await restored.readBytes('receipt-1'),
+          Uint8List.fromList(List<int>.generate(512, (index) => index % 17)));
+      expect((await queue.statuses).single.attachments, <String>['receipt-1']);
+      expect(preferences.getString('offline_attachments:u1'),
+          isNot(contains('0, 1, 2')));
+    });
+
+    test('records attachment upload retry metadata', () async {
+      final store = OfflineAttachmentStore(
+        userId: 'u1',
+        preferences: preferences,
+      );
+      await store.save(
+        id: 'meter-1',
+        path: 'users/u1/meter.jpg',
+        bytes: Uint8List.fromList(<int>[1, 2, 3]),
+      );
+
+      await store.markAttempt('meter-1', error: 'offline');
+      expect((await store.pending).single.attempts, 1);
+      expect((await store.pending).single.lastError, 'offline');
+      await store.markUploaded('meter-1', 'https://example.test/meter.jpg');
+      expect((await store.pending), isEmpty);
+    });
+
     test('bounds the number of pending mutations', () async {
       final queue = OfflineMutationQueue(
         preferences: preferences,
@@ -159,7 +219,8 @@ void main() {
         operation: QueuedWriteOperation.set,
       );
 
-      for (var index = 0; index < OfflineMutationQueue.maxStoredMutations;
+      for (var index = 0;
+          index < OfflineMutationQueue.maxStoredMutations;
           index++) {
         await queue.enqueueBatch(<QueuedFirestoreWrite>[write]);
       }
