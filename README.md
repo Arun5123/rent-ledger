@@ -48,6 +48,18 @@ flutter build apk --release         # Build APK
 flutter test
 ```
 
+For the Firestore multi-device sync integration test, start the Firestore
+emulator and run:
+
+```bash
+firebase emulators:exec --only firestore \
+  'FIRESTORE_EMULATOR_HOST=127.0.0.1:8080 flutter test test/firestore_multi_device_sync_test.dart'
+```
+
+The emulator test is skipped in normal test runs unless
+`FIRESTORE_EMULATOR_HOST` is set. It uses two independent Firebase app clients
+to verify that a write from one device appears in the other's snapshot stream.
+
 ## Conventions
 
 - Read-side migration via `JsonUtils` helpers (never direct casts)
