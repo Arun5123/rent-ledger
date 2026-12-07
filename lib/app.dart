@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -25,5 +27,51 @@ class RentLedgerApp extends ConsumerWidget {
       themeMode: themeMode,
       routerConfig: router,
     );
+  }
+}
+
+class OfflineMutationQueueLifecycle extends ConsumerStatefulWidget {
+  const OfflineMutationQueueLifecycle({required this.child, super.key});
+
+  final Widget child;
+
+  @override
+  ConsumerState<OfflineMutationQueueLifecycle> createState() =>
+      _OfflineMutationQueueLifecycleState();
+}
+
+class _OfflineMutationQueueLifecycleState
+    extends ConsumerState<OfflineMutationQueueLifecycle>
+    with WidgetsBindingObserver {
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    ref.listenManual<AsyncValue<String?>>(authenticatedUidProvider,
+        (previous, next) {
+      if (!next.hasValue) return;
+      if (previous?.valueOrNull == next.valueOrNull) return;
+      ref.invalidate(offlineMutationQueueProvider);
+      unawaited(ref.read(offlineMutationQueueProvider).flush());
+    });
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      unawaited(ref.read(offlineMutationQueueProvider).flush());
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    ref.watch(offlineMutationQueueProvider);
+    return widget.child;
   }
 }

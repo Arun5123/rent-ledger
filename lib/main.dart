@@ -32,7 +32,9 @@ Future<void> main() async {
       overrides: [
         localPreferencesProvider.overrideWithValue(preferences),
       ],
-      child: const RentLedgerApp(),
+      child: const OfflineMutationQueueLifecycle(
+        child: RentLedgerApp(),
+      ),
     ),
   );
 }
