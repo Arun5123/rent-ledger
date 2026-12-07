@@ -183,6 +183,29 @@ describe("Firestore Security Rules", () => {
         ).resolves.toBeUndefined();
       }
     );
+
+    it("denies an unknown transaction type", async () => {
+      const user = testEnv.authenticatedContext("user-123");
+      const txnRef = user.firestore()
+        .collection("users/user-123/properties/prop-1/transactions")
+        .doc("unknown-type");
+
+      await expect(
+        txnRef.set({
+          transactionId: "unknown-type",
+          propertyId: "prop-1",
+          ownerId: "user-123",
+          type: "UNSUPPORTED_TYPE",
+          category: "INCOME",
+          amount: 10000,
+          paymentMethod: "UPI",
+          billingPeriod: "2024-01",
+          recordedAt: new Date(),
+          createdBy: "user-123",
+          createdAt: new Date(),
+        })
+      ).rejects.toThrow();
+    });
   });
 
   describe("Monthly Ledgers", () => {
