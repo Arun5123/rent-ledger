@@ -157,6 +157,32 @@ describe("Firestore Security Rules", () => {
         })
       ).resolves.toBeUndefined();
     });
+
+    it.each(["ADVANCE_DEPOSIT", "NOTICE_GIVEN"])(
+      "allows owner to create a %s transaction",
+      async (type) => {
+        const user = testEnv.authenticatedContext("user-123");
+        const txnRef = user.firestore()
+          .collection("users/user-123/properties/prop-1/transactions")
+          .doc(type.toLowerCase());
+
+        await expect(
+          txnRef.set({
+            transactionId: type.toLowerCase(),
+            propertyId: "prop-1",
+            ownerId: "user-123",
+            type,
+            category: "INCOME",
+            amount: 10000,
+            paymentMethod: "UPI",
+            billingPeriod: "2024-01",
+            recordedAt: new Date(),
+            createdBy: "user-123",
+            createdAt: new Date(),
+          })
+        ).resolves.toBeUndefined();
+      }
+    );
   });
 
   describe("Monthly Ledgers", () => {

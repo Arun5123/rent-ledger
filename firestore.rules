@@ -37,7 +37,7 @@ service cloud.firestore {
     }
 
     function validTransactionType(value) {
-      return value in ['RENT_PAYMENT', 'MAINTENANCE_FEE', 'EB_BILL', 'WATER_BILL', 'ADVANCE_RECEIVED', 'ADVANCE_REFUND', 'PROPERTY_EXPENSE', 'OTHER', 'WAIVER'];
+      return value in ['RENT_PAYMENT', 'MAINTENANCE_FEE', 'EB_BILL', 'WATER_BILL', 'ADVANCE_RECEIVED', 'ADVANCE_REFUND', 'ADVANCE_DEPOSIT', 'NOTICE_GIVEN', 'PROPERTY_EXPENSE', 'OTHER', 'WAIVER'];
     }
 
     function validTransactionCategory(value) {
