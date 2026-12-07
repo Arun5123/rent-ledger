@@ -11,6 +11,7 @@ abstract final class FsPaths {
   static const String notifications = 'notifications';
   static const String exportJobs = 'export_jobs';
   static const String settings = 'settings';
+  static const String devices = 'devices';
 
   static String user(String uid) => '$users/$uid';
 
@@ -35,8 +36,7 @@ abstract final class FsPaths {
   ) =>
       '${transactionsCol(uid, propertyId)}/$transactionId';
 
-  static String monthlyLedgersCol(String uid) =>
-      '${user(uid)}/$monthlyLedgers';
+  static String monthlyLedgersCol(String uid) => '${user(uid)}/$monthlyLedgers';
 
   static String monthlyLedger(String uid, String period) =>
       '${monthlyLedgersCol(uid)}/$period';
@@ -44,6 +44,8 @@ abstract final class FsPaths {
   static String notificationsCol(String uid) => '${user(uid)}/$notifications';
 
   static String exportJobsCol(String uid) => '${user(uid)}/$exportJobs';
+
+  static String devicesCol(String uid) => '${user(uid)}/$devices';
 
   // ---------------------------------------------------------------- Storage
 

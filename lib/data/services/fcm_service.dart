@@ -129,12 +129,9 @@ final class FcmService {
     if (_activeUid == uid) _activeUid = null;
   }
 
-  /// Deletes all device tokens for the current user.
-  /// Used during account deletion.
-  Future<void> deleteAllTokens() async {
-    final uid = _auth.currentUser?.uid;
-    if (uid == null) return;
-
+  /// Deletes all device tokens for the given UID from Firestore.
+  /// Used when switching accounts or during account deletion.
+  Future<void> _deleteAllTokensForUid(String uid) async {
     final batch = _firestore.batch();
     final devices = await _firestore
         .collection('users')
@@ -149,6 +146,16 @@ final class FcmService {
     if (devices.docs.isNotEmpty) {
       await batch.commit();
     }
+  }
+
+  /// Deletes all device tokens for the current user.
+  /// Used during account deletion.
+  Future<void> deleteAllTokens() async {
+    final uid = _auth.currentUser?.uid;
+    if (uid == null) return;
+
+    await _deleteAllTokensForUid(uid);
+
     _registeredTokens.remove(uid);
     if (_activeUid == uid) _activeUid = null;
   }
@@ -279,7 +286,8 @@ final class FcmService {
   Future<void> _syncAuthUser(User? user) async {
     final uid = user?.uid;
     if (_activeUid != null && _activeUid != uid) {
-      await _unregisterTokenForUid(_activeUid);
+      await _deleteAllTokensForUid(_activeUid!);
+      _registeredTokens.remove(_activeUid);
     }
     if (uid != null && _initialized && _notificationsEnabled) {
       await _registerToken(uid);

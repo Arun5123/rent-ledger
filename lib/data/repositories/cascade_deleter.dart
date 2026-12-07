@@ -33,6 +33,7 @@ class CascadeDeleter {
     await _deleteCollection(FsPaths.monthlyLedgersCol(uid));
     await _deleteCollection(FsPaths.notificationsCol(uid));
     await _deleteCollection(FsPaths.exportJobsCol(uid));
+    await _deleteCollection(FsPaths.devicesCol(uid));
     await _db.doc(FsPaths.user(uid)).delete();
   }
 
