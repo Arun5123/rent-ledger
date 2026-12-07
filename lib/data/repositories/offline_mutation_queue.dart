@@ -57,8 +57,10 @@ class OfflineMutationQueue {
     final decoded = jsonDecode(raw);
     if (decoded is! List) return <QueuedFirestoreMutation>[];
     return decoded
-        .whereType<Map<String, dynamic>>()
-        .map(QueuedFirestoreMutation.fromJson)
+        .whereType<Map>()
+        .map((mutation) => QueuedFirestoreMutation.fromJson(
+              Map<String, dynamic>.from(mutation),
+            ))
         .toList(growable: true);
   }
 
@@ -69,7 +71,9 @@ class OfflineMutationQueue {
     } else {
       await prefs.setString(
         _storageKey,
-        jsonEncode(mutations.map((mutation) => mutation.toJson()).toList()),
+        jsonEncode(
+          _encode(mutations.map((mutation) => mutation.toJson()).toList()),
+        ),
       );
     }
   }
@@ -83,9 +87,13 @@ class OfflineMutationQueue {
       final reference = db.doc(write.path);
       switch (write.operation) {
         case QueuedWriteOperation.set:
-          batch.set(reference, write.data, SetOptions(merge: write.merge));
+          batch.set(
+            reference,
+            _decode(write.data),
+            SetOptions(merge: write.merge),
+          );
         case QueuedWriteOperation.update:
-          batch.update(reference, write.data);
+          batch.update(reference, _decode(write.data));
         case QueuedWriteOperation.delete:
           batch.delete(reference);
       }
@@ -101,6 +109,38 @@ class OfflineMutationQueue {
         'network-request-failed',
         'unavailable',
       }.contains(error.code);
+
+  static dynamic _encode(dynamic value) {
+    if (value is DateTime) {
+      return <String, dynamic>{
+        '__offline_type': 'date',
+        'value': value.toIso8601String()
+      };
+    }
+    if (value is FieldValue) {
+      return <String, dynamic>{'__offline_type': 'server_timestamp'};
+    }
+    if (value is Map) {
+      return value.map((key, item) => MapEntry(key, _encode(item)));
+    }
+    if (value is Iterable) return value.map(_encode).toList(growable: false);
+    return value;
+  }
+
+  static Map<String, dynamic> _decode(Map<String, dynamic> data) {
+    dynamic decode(dynamic value) {
+      if (value is Map) {
+        final type = value['__offline_type'];
+        if (type == 'date') return DateTime.parse(value['value'] as String);
+        if (type == 'server_timestamp') return FieldValue.serverTimestamp();
+        return value.map((key, item) => MapEntry(key, decode(item)));
+      }
+      if (value is List) return value.map(decode).toList(growable: false);
+      return value;
+    }
+
+    return decode(data) as Map<String, dynamic>;
+  }
 
   Future<void> _synchronized(Future<void> Function() action) {
     final next = _writeLock.then((_) => action());
@@ -136,7 +176,7 @@ class QueuedFirestoreWrite {
   Map<String, dynamic> toJson() => <String, dynamic>{
         'path': path,
         'operation': operation.name,
-        'data': data,
+        'data': OfflineMutationQueue._encode(data),
         'merge': merge,
       };
 }

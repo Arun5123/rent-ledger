@@ -107,7 +107,10 @@ final propertyRepositoryProvider = Provider<PropertyRepository>(
 );
 
 final tenantRepositoryProvider = Provider<TenantRepository>(
-  (ref) => FirestoreTenantRepository(firestore: ref.watch(firestoreProvider)),
+  (ref) => FirestoreTenantRepository(
+    firestore: ref.watch(firestoreProvider),
+    mutationQueue: ref.watch(offlineMutationQueueProvider),
+  ),
 );
 
 final transactionRepositoryProvider = Provider<TransactionRepository>(
@@ -118,7 +121,10 @@ final transactionRepositoryProvider = Provider<TransactionRepository>(
 );
 
 final ledgerRepositoryProvider = Provider<LedgerRepository>(
-  (ref) => FirestoreLedgerRepository(firestore: ref.watch(firestoreProvider)),
+  (ref) => FirestoreLedgerRepository(
+    firestore: ref.watch(firestoreProvider),
+    mutationQueue: ref.watch(offlineMutationQueueProvider),
+  ),
 );
 
 /// Receipts and photos go to Cloudinary, since Cloud Storage needs Blaze.

@@ -10,13 +10,20 @@ import '../../domain/models/ledger_transaction.dart';
 import '../../domain/models/property.dart';
 import '../../domain/models/tenant.dart';
 import '../../domain/repositories/repositories.dart';
+import 'offline_mutation_queue.dart';
 import 'repository_guard.dart';
 
 class FirestoreTenantRepository implements TenantRepository {
-  FirestoreTenantRepository({FirebaseFirestore? firestore})
-      : _db = firestore ?? FirebaseFirestore.instance;
+  FirestoreTenantRepository({
+    FirebaseFirestore? firestore,
+    OfflineMutationQueue? mutationQueue,
+  })  : _db = firestore ?? FirebaseFirestore.instance,
+        _mutationQueue = mutationQueue ??
+            OfflineMutationQueue(
+                firestore: firestore ?? FirebaseFirestore.instance);
 
   final FirebaseFirestore _db;
+  final OfflineMutationQueue _mutationQueue;
 
   CollectionReference<Map<String, dynamic>> _collection(
     String uid,
@@ -151,9 +158,7 @@ class FirestoreTenantRepository implements TenantRepository {
           }
           all.sort((a, b) => b.leaseStartDate.compareTo(a.leaseStartDate));
           if (status == null) return all;
-          return all
-              .where((t) => t.status == status)
-              .toList(growable: false);
+          return all.where((t) => t.status == status).toList(growable: false);
         }
       });
 
@@ -231,25 +236,46 @@ class FirestoreTenantRepository implements TenantRepository {
           final tenantRef = _doc(uid, tenant.propertyId, tenant.tenantId);
           final propertyRef = _db.doc(FsPaths.property(uid, tenant.propertyId));
 
-          await _db.runTransaction((transaction) async {
-            final propertySnapshot = await transaction.get(propertyRef);
+          final tenantData =
+              tenant.copyWith(updatedAt: DateTime.now()).toJson();
+          final propertyData = <String, dynamic>{
+            'activeTenantName': tenant.name,
+            'updatedAt': FieldValue.serverTimestamp(),
+          };
+          try {
+            await _db.runTransaction((transaction) async {
+              final propertySnapshot = await transaction.get(propertyRef);
 
-            transaction.set(
-              tenantRef,
-              tenant.copyWith(updatedAt: DateTime.now()).toJson(),
-              SetOptions(merge: true),
-            );
+              transaction.set(
+                tenantRef,
+                tenantData,
+                SetOptions(merge: true),
+              );
 
-            if (propertySnapshot.exists) {
-              final activeTenantId = propertySnapshot.data()?['activeTenantId'];
-              if (activeTenantId == tenant.tenantId) {
-                transaction.update(propertyRef, <String, dynamic>{
-                  'activeTenantName': tenant.name,
-                  'updatedAt': FieldValue.serverTimestamp(),
-                });
+              if (propertySnapshot.exists) {
+                final activeTenantId =
+                    propertySnapshot.data()?['activeTenantId'];
+                if (activeTenantId == tenant.tenantId) {
+                  transaction.update(propertyRef, propertyData);
+                }
               }
-            }
-          });
+            });
+          } catch (error) {
+            if (!OfflineMutationQueue.isRetryableError(error)) rethrow;
+            await _mutationQueue.enqueueBatch(<QueuedFirestoreWrite>[
+              QueuedFirestoreWrite(
+                path: tenantRef.path,
+                operation: QueuedWriteOperation.set,
+                data: tenantData,
+                merge: true,
+              ),
+              QueuedFirestoreWrite(
+                path: propertyRef.path,
+                operation: QueuedWriteOperation.update,
+                data: propertyData,
+              ),
+            ]);
+          }
         },
       );
 
@@ -379,7 +405,8 @@ class FirestoreTenantRepository implements TenantRepository {
             .collection('transactions')
             .doc();
 
-        final remainingDue = math.max(0.0, exit.amountDueFromTenant - amountPaid);
+        final remainingDue =
+            math.max(0.0, exit.amountDueFromTenant - amountPaid);
         final totalPaid = exit.amountPaidByTenant + amountPaid;
         final updatedExit = exit.copyWith(
           amountDueFromTenant: remainingDue,

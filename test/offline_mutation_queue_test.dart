@@ -1,3 +1,4 @@
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:rentledger/data/repositories/offline_mutation_queue.dart';
@@ -51,6 +52,29 @@ void main() {
             QueuedWriteOperation.update,
             QueuedWriteOperation.delete,
           ]);
+    });
+
+    test('serializes dates and server timestamps in write data', () async {
+      final queue = OfflineMutationQueue(preferences: preferences);
+      final recordedAt = DateTime.utc(2026, 12, 7, 9, 39);
+
+      await queue.enqueueBatch(<QueuedFirestoreWrite>[
+        QueuedFirestoreWrite(
+          path: 'users/u1/properties/p1',
+          operation: QueuedWriteOperation.update,
+          data: <String, dynamic>{
+            'recordedAt': recordedAt,
+            'updatedAt': FieldValue.serverTimestamp(),
+          },
+        ),
+      ]);
+
+      final stored = preferences.getString('offline_mutation_queue');
+      expect(stored, isNotNull);
+      expect(stored, contains('__offline_type'));
+
+      final restored = OfflineMutationQueue(preferences: preferences);
+      expect(await restored.pendingCount, 1);
     });
   });
 }

@@ -107,10 +107,22 @@ class FirestorePropertyRepository implements PropertyRepository {
             'Exit the active tenant before archiving this property.',
           );
         }
-        await _doc(uid, propertyId).update(<String, dynamic>{
+        final data = <String, dynamic>{
           'isArchived': archived,
           'updatedAt': FieldValue.serverTimestamp(),
-        });
+        };
+        try {
+          await _doc(uid, propertyId).update(data);
+        } catch (error) {
+          if (!OfflineMutationQueue.isRetryableError(error)) rethrow;
+          await _mutationQueue.enqueueBatch(<QueuedFirestoreWrite>[
+            QueuedFirestoreWrite(
+              path: _doc(uid, propertyId).path,
+              operation: QueuedWriteOperation.update,
+              data: data,
+            ),
+          ]);
+        }
       });
 
   @override

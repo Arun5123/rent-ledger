@@ -7,13 +7,20 @@ import '../../domain/models/property.dart';
 import '../../domain/models/tenant.dart';
 import '../../domain/repositories/repositories.dart';
 import '../../domain/services/ledger_calculator.dart';
+import 'offline_mutation_queue.dart';
 import 'repository_guard.dart';
 
 class FirestoreLedgerRepository implements LedgerRepository {
-  FirestoreLedgerRepository({FirebaseFirestore? firestore})
-      : _db = firestore ?? FirebaseFirestore.instance;
+  FirestoreLedgerRepository({
+    FirebaseFirestore? firestore,
+    OfflineMutationQueue? mutationQueue,
+  })  : _db = firestore ?? FirebaseFirestore.instance,
+        _mutationQueue = mutationQueue ??
+            OfflineMutationQueue(
+                firestore: firestore ?? FirebaseFirestore.instance);
 
   final FirebaseFirestore _db;
+  final OfflineMutationQueue _mutationQueue;
 
   @override
   Stream<MonthlyLedger> watchLedger(String uid, String period) =>
@@ -26,21 +33,21 @@ class FirestoreLedgerRepository implements LedgerRepository {
       });
 
   @override
-  Stream<List<MonthlyLedger>> watchRecent(String uid, {int months = 6}) =>
-      _db
-          .collection(FsPaths.monthlyLedgersCol(uid))
-          .orderBy('period', descending: true)
-          .limit(months)
-          .snapshots()
-          .map(
-            (snapshot) => snapshot.docs
-                .map((doc) => MonthlyLedger.fromJson(doc.id, doc.data()))
-                .toList(growable: false),
-          );
+  Stream<List<MonthlyLedger>> watchRecent(String uid, {int months = 6}) => _db
+      .collection(FsPaths.monthlyLedgersCol(uid))
+      .orderBy('period', descending: true)
+      .limit(months)
+      .snapshots()
+      .map(
+        (snapshot) => snapshot.docs
+            .map((doc) => MonthlyLedger.fromJson(doc.id, doc.data()))
+            .toList(growable: false),
+      );
 
   @override
   Future<void> rebuild(String uid, String period) => guardAsync(() async {
-        final properties = await _db.collection(FsPaths.propertiesCol(uid)).get();
+        final properties =
+            await _db.collection(FsPaths.propertiesCol(uid)).get();
         final tenants = await _db
             .collectionGroup(FsPaths.tenants)
             .where('ownerId', isEqualTo: uid)
@@ -63,7 +70,20 @@ class FirestoreLedgerRepository implements LedgerRepository {
           month: _monthOf(period),
         );
 
-        await _db.doc(FsPaths.monthlyLedger(uid, period)).set(ledger.toJson());
+        final reference = _db.doc(FsPaths.monthlyLedger(uid, period));
+        final data = ledger.toJson();
+        try {
+          await reference.set(data);
+        } catch (error) {
+          if (!OfflineMutationQueue.isRetryableError(error)) rethrow;
+          await _mutationQueue.enqueueBatch(<QueuedFirestoreWrite>[
+            QueuedFirestoreWrite(
+              path: reference.path,
+              operation: QueuedWriteOperation.set,
+              data: data,
+            ),
+          ]);
+        }
       });
 
   /// Turns a `YYYY-MM` billing period into the first day of that month.
