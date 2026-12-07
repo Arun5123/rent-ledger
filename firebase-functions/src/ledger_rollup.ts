@@ -87,10 +87,11 @@ export function calculatePendingDues(
 
   // Calculate expected rent for the period
   const daysInPeriod = periodEnd.getDate();
-  const daysOccupied = Math.min(
-    periodEnd.getDate(),
-    periodEnd.getDate() - Math.max(1, leaseStart.getDate()) + 1,
-  );
+  const daysOccupied =
+    leaseStart.getFullYear() === periodDate[0] &&
+    leaseStart.getMonth() + 1 === periodDate[1]
+      ? periodEnd.getDate() - leaseStart.getDate() + 1
+      : periodEnd.getDate();
 
   // Use override values if present
   const baseRent = tenant.rentOverride ?? property.baseRent;

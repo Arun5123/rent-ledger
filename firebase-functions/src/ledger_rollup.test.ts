@@ -12,6 +12,7 @@ import {
   formatPeriod,
   isIncome,
   isRecurringIncome,
+  calculatePendingDues,
   deduplicateTransactions,
 } from './ledger_rollup';
 
@@ -135,6 +136,33 @@ describe('ledger_rollup', () => {
     it('returns false for other types', () => {
       expect(isRecurringIncome('ADVANCE_RECEIVED')).toBe(false);
       expect(isRecurringIncome('PROPERTY_EXPENSE')).toBe(false);
+    });
+  });
+
+  describe('calculatePendingDues', () => {
+    it('charges a full month when the lease started earlier', () => {
+      const tenant = {
+        tenantId: 'tenant-001',
+        propertyId: 'prop-001',
+        ownerId: 'user-001',
+        name: 'Long-term tenant',
+        phone: '9876543210',
+        leaseStartDate: Timestamp.fromDate(new Date('2026-09-16')),
+        status: 'ACTIVE',
+        advanceDepositAmount: 0,
+        createdAt: Timestamp.now(),
+        updatedAt: Timestamp.now(),
+      };
+
+      const result = calculatePendingDues(
+        tenant,
+        createMockProperty(),
+        [],
+        '2026-10',
+      );
+
+      expect(result.pendingDues).toBe(11000);
+      expect(result.isOverdue).toBe(true);
     });
   });
 });

@@ -389,12 +389,10 @@ abstract final class LedgerCalculator {
           leaseStart.year == start.year && leaseStart.month == start.month
               ? daysInPeriod - leaseStart.day + 1
               : daysInPeriod;
-      final expected = JsonUtils.money(
-        (tenant.rentFor(property.baseRent) +
-                tenant.maintenanceFor(property.baseMaintenance)) /
-            daysInPeriod *
-            daysOccupied,
-      );
+      final expected = (tenant.rentFor(property.baseRent) +
+              tenant.maintenanceFor(property.baseMaintenance)) /
+          daysInPeriod *
+          daysOccupied;
       final collected = periodTransactions
           .where((txn) =>
               txn.tenantId == tenant.tenantId &&

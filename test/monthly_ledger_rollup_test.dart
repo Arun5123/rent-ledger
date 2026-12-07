@@ -421,5 +421,29 @@ void main() {
       expect(ledger.pendingDues, closeTo(8258.06, 0.01));
       expect(ledger.pendingTenantCount, 1);
     });
+
+    test('rollup charges a full month when the lease started earlier', () {
+      final tenant = Tenant(
+        tenantId: 'tenant-001',
+        propertyId: 'prop-001',
+        ownerId: 'user-001',
+        name: 'Long-term tenant',
+        phone: '9876543210',
+        leaseStartDate: DateTime(2026, 9, 16),
+        status: TenantStatus.ACTIVE,
+        createdAt: DateTime(2026, 9, 1),
+        updatedAt: DateTime(2026, 9, 1),
+      );
+
+      final ledger = LedgerCalculator.rollUp(
+        properties: [property1],
+        tenants: [tenant],
+        transactions: const [],
+        month: now,
+      );
+
+      expect(ledger.pendingDues, 16000.0);
+      expect(ledger.pendingTenantCount, 1);
+    });
   });
 }
