@@ -248,11 +248,10 @@ service cloud.firestore {
       }
 
       // --------------------------------------------------- rollup logs
-      // Written by Cloud Functions for progress tracking.
+      // These documents contain cross-account aggregate progress and are only
+      // accessed by Cloud Functions through the Admin SDK.
       match /rollup_logs/{logId} {
-        allow read: if request.auth != null;
-        allow create: if request.auth != null;
-        allow update, delete: if false;
+        allow read, write: if false;  // Admin SDK only
       }
     }
 

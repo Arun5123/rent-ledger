@@ -353,5 +353,38 @@ describe("Firestore Security Rules", () => {
       await expect(user2Logs.doc("run-1").update({ status: "tampered" })).rejects.toThrow();
       await expect(user1Logs.doc("run-1").delete()).rejects.toThrow();
     });
+
+    it("denies unauthenticated access to rollup_logs", async () => {
+      await testEnv.withSecurityRulesDisabled(async (context) => {
+        await context.firestore().collection("rollup_logs").doc("run-unauth").set(logData);
+      });
+
+      const unauthDb = testEnv.unauthenticatedContext().firestore().collection("rollup_logs");
+      const userDb = testEnv.authenticatedContext("user-123").firestore().collection("rollup_logs");
+
+      await expect(unauthDb.doc("run-unauth").get()).rejects.toThrow();
+      await expect(unauthDb.get()).rejects.toThrow();
+      await expect(unauthDb.doc("run-unauth").set(logData)).rejects.toThrow();
+      await expect(userDb.doc("run-unauth").update({ status: "tampered" })).rejects.toThrow();
+    });
+
+    it("denies cross-account document access by different authenticated users", async () => {
+      await testEnv.withSecurityRulesDisabled(async (context) => {
+        await context.firestore().collection("rollup_logs").doc("cross-account-1").set(logData);
+      });
+
+      // Multiple authenticated users should all be denied access
+      const contexts = [
+        testEnv.authenticatedContext("user-abc"),
+        testEnv.authenticatedContext("user-xyz"),
+        testEnv.authenticatedContext("user-999")
+      ];
+
+      for (const ctx of contexts) {
+        const logs = ctx.firestore().collection("rollup_logs");
+        await expect(logs.doc("cross-account-1").get()).rejects.toThrow();
+        await expect(logs.get()).rejects.toThrow();
+      }
+    });
   });
 });
