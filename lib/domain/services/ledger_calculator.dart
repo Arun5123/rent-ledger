@@ -37,7 +37,8 @@ abstract final class LedgerCalculator {
       if (txn.isWaiver) continue;
       if (txn.isIncome) {
         income += txn.amount;
-        if (txn.type == TransactionType.RENT_PAYMENT) rentCollected += txn.amount;
+        if (txn.type == TransactionType.RENT_PAYMENT)
+          rentCollected += txn.amount;
       } else {
         expenses += txn.amount;
       }
@@ -76,9 +77,8 @@ abstract final class LedgerCalculator {
     }
     dues.sort((a, b) => b.dueAmount.compareTo(a.dueAmount));
 
-    final occupied = visible
-        .where((p) => p.currentStatus == PropertyStatus.OCCUPIED)
-        .length;
+    final occupied =
+        visible.where((p) => p.currentStatus == PropertyStatus.OCCUPIED).length;
     final vacant =
         visible.where((p) => p.currentStatus == PropertyStatus.VACANT).length;
     final maintenance = visible
@@ -126,9 +126,10 @@ abstract final class LedgerCalculator {
     final rent = tenant.rentFor(property.baseRent);
     final maintenance = tenant.maintenanceFor(property.baseMaintenance);
     final monthlyRent = JsonUtils.money(rent + maintenance);
-    final fixedEb = property.electricityBillingType == ElectricityBillingType.FIXED
-        ? property.fixedEbAmount
-        : 0.0;
+    final fixedEb =
+        property.electricityBillingType == ElectricityBillingType.FIXED
+            ? property.fixedEbAmount
+            : 0.0;
 
     // Index the tenant's transactions by billing period so a payment recorded
     // later (e.g. September's rent paid in October) still clears September's
@@ -176,7 +177,8 @@ abstract final class LedgerCalculator {
       }
 
       final expectedEb = fixedEb > 0 ? fixedEb : ebRaised;
-      final expectedMonth = math.max(0.0, rent + maintenance + expectedEb - waived);
+      final expectedMonth =
+          math.max(0.0, rent + maintenance + expectedEb - waived);
       final monthDue = math.max(0.0, expectedMonth - paid);
 
       totalExpected += expectedMonth;
@@ -282,8 +284,9 @@ abstract final class LedgerCalculator {
     required DateTime month,
   }) {
     final start = Formatters.monthStart(month);
-    final end = Formatters.monthEnd(month);
     final period = Formatters.periodKey(start);
+    final activeProperties =
+        properties.where((property) => !property.isArchived).toList();
 
     var rent = 0.0;
     var maintenance = 0.0;
@@ -291,14 +294,20 @@ abstract final class LedgerCalculator {
     var other = 0.0;
     var expenses = 0.0;
     var count = 0;
-    final breakdown = <String, PropertyLedgerSummary>{};
+    final breakdown = <String, PropertyLedgerSummary>{
+      for (final property in activeProperties)
+        property.propertyId: PropertyLedgerSummary(
+          propertyId: property.propertyId,
+          propertyName: property.propertyName,
+        ),
+    };
     final names = {
-      for (final p in properties) p.propertyId: p.propertyName,
+      for (final p in activeProperties) p.propertyId: p.propertyName,
     };
 
     for (final txn in transactions) {
-      final at = txn.recordedAt;
-      if (at.isBefore(start) || at.isAfter(end)) continue;
+      if (txn.billingPeriod != period) continue;
+      if (!breakdown.containsKey(txn.propertyId)) continue;
       if (txn.isWaiver) {
         count++;
         continue;
@@ -343,28 +352,59 @@ abstract final class LedgerCalculator {
         transactionCount: summary.transactionCount + 1,
       );
 
-      if (txn.isIncome) {
-        switch (txn.type) {
-          case TransactionType.RENT_PAYMENT:
-            rent += txn.amount;
-          case TransactionType.MAINTENANCE_FEE:
-            maintenance += txn.amount;
-          case TransactionType.EB_BILL:
-            eb += txn.amount;
-          default:
+      switch (txn.type) {
+        case TransactionType.RENT_PAYMENT:
+          rent += txn.amount;
+        case TransactionType.MAINTENANCE_FEE:
+          maintenance += txn.amount;
+        case TransactionType.EB_BILL:
+          eb += txn.amount;
+        default:
+          if (txn.isIncome) {
             other += txn.amount;
-        }
-      } else {
-        expenses += txn.amount;
+          } else {
+            expenses += txn.amount;
+          }
       }
     }
 
-    final dashboard = buildDashboard(
-      properties: properties,
-      tenants: tenants,
-      transactions: transactions,
-      now: month,
-    );
+    var pendingDues = 0.0;
+    var pendingTenantCount = 0;
+    final daysInPeriod = DateTime(start.year, start.month + 1, 0).day;
+    for (final tenant in tenants) {
+      if (!tenant.isActive) continue;
+      final property = activeProperties.cast<Property?>().firstWhere(
+            (candidate) => candidate?.propertyId == tenant.propertyId,
+            orElse: () => null,
+          );
+      if (property == null) continue;
+      final leaseStart = tenant.leaseStartDate;
+      if (leaseStart.isAfter(DateTime(start.year, start.month + 1, 0))) {
+        continue;
+      }
+      final daysOccupied =
+          leaseStart.year == start.year && leaseStart.month == start.month
+              ? daysInPeriod - leaseStart.day + 1
+              : daysInPeriod;
+      final expected = JsonUtils.money(
+        (tenant.rentFor(property.baseRent) +
+                tenant.maintenanceFor(property.baseMaintenance)) /
+            daysInPeriod *
+            daysOccupied,
+      );
+      final collected = transactions
+          .where((txn) =>
+              txn.billingPeriod == period &&
+              txn.tenantId == tenant.tenantId &&
+              (txn.type == TransactionType.RENT_PAYMENT ||
+                  txn.type == TransactionType.MAINTENANCE_FEE))
+          .fold<double>(0, (sum, txn) => sum + txn.amount);
+      final due = math.max(0, expected - collected);
+      if (due > 0.5) {
+        pendingDues += due;
+        pendingTenantCount++;
+      }
+    }
 
     return MonthlyLedger(
       period: period,
@@ -375,8 +415,8 @@ abstract final class LedgerCalculator {
       totalEbCollected: JsonUtils.money(eb),
       totalOtherIncome: JsonUtils.money(other),
       totalExpensesIncurred: JsonUtils.money(expenses),
-      pendingDues: dashboard.pendingDues,
-      pendingTenantCount: dashboard.pendingTenantCount,
+      pendingDues: JsonUtils.money(pendingDues),
+      pendingTenantCount: pendingTenantCount,
       propertyBreakdown: breakdown,
       transactionCount: count,
       updatedAt: DateTime.now(),

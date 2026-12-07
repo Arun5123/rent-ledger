@@ -124,7 +124,12 @@ void main() {
     });
 
     test('rollup calculates correct totals for single property', () {
-      final transactions = <LedgerTransaction>[rentPayment, maintenanceFee, ebBill, expense];
+      final transactions = <LedgerTransaction>[
+        rentPayment,
+        maintenanceFee,
+        ebBill,
+        expense
+      ];
       final properties = [property1];
       final tenants = [
         Tenant(
@@ -172,7 +177,13 @@ void main() {
         createdAt: DateTime(2026, 10, 5),
       );
 
-      final transactions = <LedgerTransaction>[rentPayment, maintenanceFee, ebBill, expense, transaction2];
+      final transactions = <LedgerTransaction>[
+        rentPayment,
+        maintenanceFee,
+        ebBill,
+        expense,
+        transaction2
+      ];
       final properties = [property1, property2];
       final tenants = [
         Tenant(
@@ -348,6 +359,67 @@ void main() {
 
       expect(ledger.totalRentCollected, 15000.0);
       expect(ledger.totalOtherIncome, 1500.0);
+    });
+
+    test('rollup uses billing period and excludes archived properties', () {
+      final archived = property2.copyWith(isArchived: true);
+      final lateRecordedPayment = rentPayment.copyWith(
+        billingPeriod: '2026-09',
+        recordedAt: DateTime(2026, 10, 10),
+      );
+
+      final ledger = LedgerCalculator.rollUp(
+        properties: [property1, archived],
+        tenants: const [],
+        transactions: [lateRecordedPayment],
+        month: now,
+      );
+
+      expect(ledger.totalRentCollected, 0.0);
+      expect(ledger.transactionCount, 0);
+      expect(ledger.propertyBreakdown.keys, contains('prop-001'));
+      expect(ledger.propertyBreakdown.keys, isNot(contains('prop-002')));
+    });
+
+    test('rollup classifies recurring types independently of category', () {
+      final expenseCategorizedEb = ebBill.copyWith(
+        category: TransactionCategory.EXPENSE,
+      );
+
+      final ledger = LedgerCalculator.rollUp(
+        properties: [property1],
+        tenants: const [],
+        transactions: [expenseCategorizedEb],
+        month: now,
+      );
+
+      expect(ledger.totalEbCollected, 850.0);
+      expect(ledger.totalExpensesIncurred, 0.0);
+      expect(ledger.propertyBreakdown['prop-001']!.ebCollected, 850.0);
+    });
+
+    test('rollup prorates pending dues for a mid-month lease start', () {
+      final tenant = Tenant(
+        tenantId: 'tenant-001',
+        propertyId: 'prop-001',
+        ownerId: 'user-001',
+        name: 'Mid-month tenant',
+        phone: '9876543210',
+        leaseStartDate: DateTime(2026, 10, 16),
+        status: TenantStatus.ACTIVE,
+        createdAt: DateTime(2026, 10, 1),
+        updatedAt: DateTime(2026, 10, 1),
+      );
+
+      final ledger = LedgerCalculator.rollUp(
+        properties: [property1],
+        tenants: [tenant],
+        transactions: const [],
+        month: now,
+      );
+
+      expect(ledger.pendingDues, closeTo(8258.06, 0.01));
+      expect(ledger.pendingTenantCount, 1);
     });
   });
 }
