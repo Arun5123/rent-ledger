@@ -130,5 +130,43 @@ void main() {
       expect(preferences.getString('offline_mutation_queue:u1'),
           contains('timestamp'));
     });
+
+    test('persists mutation status and retry metadata', () async {
+      const mutation = QueuedFirestoreMutation(
+        id: 'mutation-1',
+        writes: <QueuedFirestoreWrite>[],
+        status: MutationStatus.conflict,
+        attempts: 2,
+        lastError: 'permission denied',
+      );
+
+      final restored = QueuedFirestoreMutation.fromJson(mutation.toJson());
+
+      expect(restored.status, MutationStatus.conflict);
+      expect(restored.attempts, 2);
+      expect(restored.lastError, 'permission denied');
+    });
+
+    test('bounds the number of pending mutations', () async {
+      final queue = OfflineMutationQueue(
+        preferences: preferences,
+        userId: 'u1',
+      );
+      const write = QueuedFirestoreWrite(
+        path: 'users/u1/properties/p1',
+        operation: QueuedWriteOperation.set,
+      );
+
+      for (var index = 0; index < OfflineMutationQueue.maxStoredMutations;
+          index++) {
+        await queue.enqueueBatch(<QueuedFirestoreWrite>[write]);
+      }
+
+      expect(
+        () => queue.enqueueBatch(<QueuedFirestoreWrite>[write]),
+        throwsA(isA<OfflineMutationQueueFullException>()),
+      );
+      expect(await queue.pendingCount, OfflineMutationQueue.maxStoredMutations);
+    });
   });
 }

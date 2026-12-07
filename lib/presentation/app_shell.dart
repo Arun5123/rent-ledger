@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:firebase_core/firebase_core.dart';
 import 'package:go_router/go_router.dart';
 
 import '../core/widgets/common_widgets.dart';
@@ -20,6 +21,10 @@ class AppShell extends ConsumerWidget {
       body: Column(
         children: [
           OfflineBanner(visible: offline),
+          if (Firebase.apps.isNotEmpty)
+            OfflineMutationStatusBanner(
+              queue: ref.watch(offlineMutationQueueProvider),
+            ),
           Expanded(child: navigationShell),
         ],
       ),

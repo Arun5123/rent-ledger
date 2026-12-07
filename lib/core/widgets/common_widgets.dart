@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:permission_handler/permission_handler.dart';
 
@@ -6,6 +7,7 @@ export 'package:image_picker/image_picker.dart' show ImageSource, XFile;
 
 import '../errors/app_exception.dart';
 import '../theme/app_theme.dart';
+import '../../data/repositories/offline_mutation_queue.dart';
 
 /// Small reusable building blocks shared across every screen.
 class SectionHeader extends StatelessWidget {
@@ -394,6 +396,62 @@ class OfflineBanner extends StatelessWidget {
           ],
         ),
       ),
+    );
+  }
+}
+
+class OfflineMutationStatusBanner extends ConsumerWidget {
+  const OfflineMutationStatusBanner({super.key, required this.queue});
+
+  final OfflineMutationQueue queue;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    return StreamBuilder<List<QueuedFirestoreMutation>>(
+      stream: queue.statusStream,
+      builder: (context, snapshot) {
+        final mutations = snapshot.data ?? const <QueuedFirestoreMutation>[];
+        final problemMutations = mutations
+            .where((mutation) =>
+                mutation.status == MutationStatus.failed ||
+                mutation.status == MutationStatus.conflict)
+            .toList(growable: false);
+        if (problemMutations.isEmpty) return const SizedBox.shrink();
+        final conflictCount = problemMutations
+            .where((mutation) => mutation.status == MutationStatus.conflict)
+            .length;
+        return Material(
+          color: Theme.of(context).colorScheme.errorContainer,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+            child: Row(
+              children: [
+                Icon(Icons.sync_problem, size: 16,
+                    color: Theme.of(context).colorScheme.onErrorContainer),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    conflictCount > 0
+                        ? '$conflictCount sync conflict(s) need attention.'
+                        : '${problemMutations.length} sync mutation(s) failed.',
+                    style: TextStyle(
+                      color: Theme.of(context).colorScheme.onErrorContainer,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ),
+                TextButton(
+                  onPressed: () async {
+                    await queue.retryFailed();
+                    await queue.flush();
+                  },
+                  child: const Text('Retry'),
+                ),
+              ],
+            ),
+          ),
+        );
+      },
     );
   }
 }

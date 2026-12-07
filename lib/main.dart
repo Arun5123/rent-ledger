@@ -16,11 +16,10 @@ Future<void> main() async {
     options: DefaultFirebaseOptions.currentPlatform,
   );
 
-  // Offline-first: Firestore serves from its local cache while disconnected
-  // and replays queued writes once connectivity returns.
+  // Offline-first with an LRU cache; queued writes are persisted separately.
   FirebaseFirestore.instance.settings = const Settings(
     persistenceEnabled: true,
-    cacheSizeBytes: Settings.CACHE_SIZE_UNLIMITED,
+    cacheSizeBytes: 100 * 1024 * 1024,
   );
 
   await initializeDateFormatting();

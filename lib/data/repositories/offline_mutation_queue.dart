@@ -15,6 +15,8 @@ class OfflineMutationQueue {
             : Future<SharedPreferences>.value(preferences);
 
   static const _storageKeyPrefix = 'offline_mutation_queue';
+  static const maxStoredMutations = 100;
+  static const maxTerminalMutations = 25;
 
   final FirebaseFirestore? _db;
   final Future<SharedPreferences> _preferences;
@@ -24,7 +26,19 @@ class OfflineMutationQueue {
   String get _storageKey =>
       '$_storageKeyPrefix:${userId == null || userId!.isEmpty ? 'anonymous' : userId}';
 
-  Future<int> get pendingCount async => (await _read()).length;
+  Future<int> get pendingCount async => (await _read())
+      .where((mutation) => mutation.status == MutationStatus.pending)
+      .length;
+
+  Future<List<QueuedFirestoreMutation>> get statuses => _read();
+
+  Stream<List<QueuedFirestoreMutation>> get statusStream async* {
+    yield await statuses;
+    yield* Stream.periodic(
+      const Duration(seconds: 2),
+      (_) => statuses,
+    ).asyncMap((value) => value);
+  }
 
   Future<void> enqueueBatch(List<QueuedFirestoreWrite> writes) async {
     if (writes.isEmpty) return;
@@ -34,8 +48,13 @@ class OfflineMutationQueue {
         QueuedFirestoreMutation(
           id: _newMutationId(),
           writes: writes,
+          createdAt: DateTime.now().toUtc(),
         ),
       );
+      _prune(mutations);
+      if (mutations.length > maxStoredMutations) {
+        throw const OfflineMutationQueueFullException();
+      }
       await _save(mutations);
     });
   }
@@ -46,19 +65,68 @@ class OfflineMutationQueue {
     var flushed = 0;
     await _synchronized(() async {
       final mutations = await _read();
-      while (mutations.isNotEmpty) {
+      while (mutations.any(
+          (mutation) => mutation.status == MutationStatus.pending)) {
+        final index = mutations.indexWhere(
+          (mutation) => mutation.status == MutationStatus.pending,
+        );
+        final mutation = mutations[index];
         try {
-          await _apply(db, mutations.first);
+          await _apply(db, mutation);
         } on FirebaseException catch (error) {
-          if (isRetryableError(error)) break;
-          rethrow;
+          mutations[index] = mutation.copyWith(
+            status: isConflictError(error)
+                ? MutationStatus.conflict
+                : MutationStatus.failed,
+            attempts: mutation.attempts + 1,
+            lastError: error.message ?? error.code,
+            updatedAt: DateTime.now().toUtc(),
+          );
+          await _save(mutations);
+          break;
         }
-        mutations.removeAt(0);
+        mutations[index] = mutation.copyWith(
+          status: MutationStatus.synced,
+          attempts: mutation.attempts + 1,
+          updatedAt: DateTime.now().toUtc(),
+        );
         flushed++;
         await _save(mutations);
       }
     });
     return flushed;
+  }
+
+  Future<void> retry(String mutationId) async {
+    await _synchronized(() async {
+      final mutations = await _read();
+      final index = mutations.indexWhere((mutation) => mutation.id == mutationId);
+      if (index == -1) return;
+      mutations[index] = mutations[index].copyWith(
+        status: MutationStatus.pending,
+        clearLastError: true,
+        updatedAt: DateTime.now().toUtc(),
+      );
+      await _save(mutations);
+    });
+  }
+
+  Future<void> retryFailed() async {
+    await _synchronized(() async {
+      final mutations = await _read();
+      for (var index = 0; index < mutations.length; index++) {
+        final mutation = mutations[index];
+        if (mutation.status == MutationStatus.failed ||
+            mutation.status == MutationStatus.conflict) {
+          mutations[index] = mutation.copyWith(
+            status: MutationStatus.pending,
+            clearLastError: true,
+            updatedAt: DateTime.now().toUtc(),
+          );
+        }
+      }
+      await _save(mutations);
+    });
   }
 
   Future<List<QueuedFirestoreMutation>> _read() async {
@@ -80,6 +148,7 @@ class OfflineMutationQueue {
       '${DateTime.now().toUtc().microsecondsSinceEpoch}-${++_idCounter}';
 
   Future<void> _save(List<QueuedFirestoreMutation> mutations) async {
+    _prune(mutations);
     final prefs = await _preferences;
     if (mutations.isEmpty) {
       await prefs.remove(_storageKey);
@@ -124,6 +193,25 @@ class OfflineMutationQueue {
         'network-request-failed',
         'unavailable',
       }.contains(error.code);
+
+  static bool isConflictError(FirebaseException error) =>
+      const <String>{
+        'already-exists',
+        'failed-precondition',
+        'not-found',
+        'permission-denied',
+      }.contains(error.code);
+
+  static void _prune(List<QueuedFirestoreMutation> mutations) {
+    final synced = mutations
+        .where((mutation) => mutation.status == MutationStatus.synced)
+        .toList(growable: false);
+    final removeCount = synced.length - maxTerminalMutations;
+    if (removeCount <= 0) return;
+    for (final mutation in synced.take(removeCount)) {
+      mutations.remove(mutation);
+    }
+  }
 
   static dynamic _encode(dynamic value) {
     if (value is Timestamp) {
@@ -177,6 +265,15 @@ class OfflineMutationQueue {
 
 enum QueuedWriteOperation { set, update, delete }
 
+enum MutationStatus { pending, failed, conflict, synced }
+
+class OfflineMutationQueueFullException implements Exception {
+  const OfflineMutationQueueFullException();
+
+  @override
+  String toString() => 'Offline mutation queue is full';
+}
+
 class QueuedFirestoreWrite {
   const QueuedFirestoreWrite({
     required this.path,
@@ -208,14 +305,40 @@ class QueuedFirestoreWrite {
 }
 
 class QueuedFirestoreMutation {
-  const QueuedFirestoreMutation({this.id = '', required this.writes});
+  const QueuedFirestoreMutation({
+    this.id = '',
+    required this.writes,
+    this.status = MutationStatus.pending,
+    this.attempts = 0,
+    this.lastError,
+    this.createdAt,
+    this.updatedAt,
+  });
 
   final String id;
   final List<QueuedFirestoreWrite> writes;
+  final MutationStatus status;
+  final int attempts;
+  final String? lastError;
+  final DateTime? createdAt;
+  final DateTime? updatedAt;
 
-  QueuedFirestoreMutation copyWith({String? id}) => QueuedFirestoreMutation(
+  QueuedFirestoreMutation copyWith({
+    String? id,
+    MutationStatus? status,
+    int? attempts,
+    String? lastError,
+    bool clearLastError = false,
+    DateTime? createdAt,
+    DateTime? updatedAt,
+  }) => QueuedFirestoreMutation(
         id: id ?? this.id,
         writes: writes,
+        status: status ?? this.status,
+        attempts: attempts ?? this.attempts,
+        lastError: clearLastError ? null : lastError ?? this.lastError,
+        createdAt: createdAt ?? this.createdAt,
+        updatedAt: updatedAt ?? this.updatedAt,
       );
 
   factory QueuedFirestoreMutation.fromJson(Map<String, dynamic> json) =>
@@ -227,10 +350,25 @@ class QueuedFirestoreMutation {
                   Map<String, dynamic>.from(write),
                 ))
             .toList(growable: false),
+        status: MutationStatus.values.byName(
+          json['status'] as String? ?? MutationStatus.pending.name,
+        ),
+        attempts: json['attempts'] as int? ?? 0,
+        lastError: json['lastError'] as String?,
+        createdAt: _parseDate(json['createdAt']),
+        updatedAt: _parseDate(json['updatedAt']),
       );
+
+  static DateTime? _parseDate(Object? value) =>
+      value is String ? DateTime.tryParse(value) : null;
 
   Map<String, dynamic> toJson() => <String, dynamic>{
         'id': id,
         'writes': writes.map((write) => write.toJson()).toList(),
+        'status': status.name,
+        'attempts': attempts,
+        if (lastError != null) 'lastError': lastError,
+        if (createdAt != null) 'createdAt': createdAt!.toIso8601String(),
+        if (updatedAt != null) 'updatedAt': updatedAt!.toIso8601String(),
       };
 }
