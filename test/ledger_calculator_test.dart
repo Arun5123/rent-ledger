@@ -350,6 +350,142 @@ void main() {
       expect(due, isNull);
     });
 
+
+    test('overpayment creates credit with no pending dues', () {
+      // Tenant pays 20000 (rent + maintenance = 16000 expected), 4000 overpaid
+      final overpayment = LedgerTransaction(
+        transactionId: 'tx_overpay',
+        propertyId: 'p1',
+        ownerId: 'u1',
+        tenantId: 't1',
+        type: TransactionType.RENT_PAYMENT,
+        category: TransactionCategory.INCOME,
+        amount: 20000, // Exceeds expected 16000
+        billingPeriod: '2026-10',
+        recordedAt: DateTime(2026, 10, 5),
+        createdBy: 'u1',
+        createdAt: now,
+      );
+
+      final due = LedgerCalculator.dueForTenant(
+        tenant: activeTenant,
+        property: property,
+        transactions: [overpayment],
+        month: now,
+      );
+
+      // No pending due - payment exceeded expected amount
+      expect(due, isNull);
+
+      final dashboard = LedgerCalculator.buildDashboard(
+        properties: [property],
+        tenants: [activeTenant],
+        transactions: [overpayment],
+        now: now,
+      );
+
+      expect(dashboard.pendingDues, 0.0);
+      expect(dashboard.pendingTenantCount, 0);
+    });
+
+    test('late payment after due date still counts as on-time if within month', () {
+      // Due date is October 1st (15000 rent + 1000 maintenance = 16000)
+      // Tenant pays on October 15th (after due date but within current month)
+      final latePayment = LedgerTransaction(
+        transactionId: 'tx_late',
+        propertyId: 'p1',
+        ownerId: 'u1',
+        tenantId: 't1',
+        type: TransactionType.RENT_PAYMENT,
+        category: TransactionCategory.INCOME,
+        amount: 16000,
+        billingPeriod: '2026-10',
+        recordedAt: DateTime(2026, 10, 15), // 15 days late
+        createdBy: 'u1',
+        createdAt: now,
+      );
+
+      final due = LedgerCalculator.dueForTenant(
+        tenant: activeTenant,
+        property: property,
+        transactions: [latePayment],
+        month: now,
+      );
+
+      // Payment within billing period counts as on-time
+      expect(due, isNull);
+    });
+
+    test('partial payment leaves pending due', () {
+      // Tenant pays only 8000 instead of 16000
+      final partialPayment = LedgerTransaction(
+        transactionId: 'tx_partial',
+        propertyId: 'p1',
+        ownerId: 'u1',
+        tenantId: 't1',
+        type: TransactionType.RENT_PAYMENT,
+        category: TransactionCategory.INCOME,
+        amount: 8000,
+        billingPeriod: '2026-10',
+        recordedAt: DateTime(2026, 10, 5),
+        createdBy: 'u1',
+        createdAt: now,
+      );
+
+      final due = LedgerCalculator.dueForTenant(
+        tenant: activeTenant,
+        property: property,
+        transactions: [partialPayment],
+        month: now,
+      );
+
+      expect(due, isNotNull);
+      expect(due!.expectedAmount, 16000.0);
+      expect(due.paidAmount, 8000.0);
+      expect(due.dueAmount, 8000.0);
+    });
+
+    test('multiple partial payments aggregate correctly', () {
+      // Tenant makes two partial payments totaling 16000
+      final partial1 = LedgerTransaction(
+        transactionId: 'tx_partial1',
+        propertyId: 'p1',
+        ownerId: 'u1',
+        tenantId: 't1',
+        type: TransactionType.RENT_PAYMENT,
+        category: TransactionCategory.INCOME,
+        amount: 5000,
+        billingPeriod: '2026-10',
+        recordedAt: DateTime(2026, 10, 5),
+        createdBy: 'u1',
+        createdAt: now,
+      );
+
+      final partial2 = LedgerTransaction(
+        transactionId: 'tx_partial2',
+        propertyId: 'p1',
+        ownerId: 'u1',
+        tenantId: 't1',
+        type: TransactionType.RENT_PAYMENT,
+        category: TransactionCategory.INCOME,
+        amount: 11000,
+        billingPeriod: '2026-10',
+        recordedAt: DateTime(2026, 10, 20),
+        createdBy: 'u1',
+        createdAt: now,
+      );
+
+      final due = LedgerCalculator.dueForTenant(
+        tenant: activeTenant,
+        property: property,
+        transactions: [partial1, partial2],
+        month: now,
+      );
+
+      // Combined payments cover full amount
+      expect(due, isNull);
+    });
+
     test('exited tenant has no dues in active dashboard', () {
       final exitedTenant = Tenant(
         tenantId: 't3',
