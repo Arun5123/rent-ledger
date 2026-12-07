@@ -21,7 +21,8 @@ void main() {
         depositRefunded: 8000,
       );
 
-      expect(() => ExitSettlementValidator.validateExit(details), returnsNormally);
+      expect(
+          () => ExitSettlementValidator.validateExit(details), returnsNormally);
     });
 
     test('rejects an excess refund', () {
@@ -31,6 +32,15 @@ void main() {
         pendingRent: 12000,
         depositRefunded: 8001,
       );
+
+      expect(
+        () => ExitSettlementValidator.validateExit(details),
+        throwsA(isA<AppException>()),
+      );
+    });
+
+    test('rejects a non-finite refund that could bypass the excess check', () {
+      final details = exit.copyWith(depositRefunded: double.nan);
 
       expect(
         () => ExitSettlementValidator.validateExit(details),
@@ -88,6 +98,17 @@ void main() {
           details: exit,
           status: TenantStatus.EXITED,
           amountPaid: 8001,
+        ),
+        throwsA(isA<AppException>()),
+      );
+    });
+
+    test('rejects a non-finite post-exit payment', () {
+      expect(
+        () => ExitSettlementValidator.validatePostExitPayment(
+          details: exit,
+          status: TenantStatus.EXITED,
+          amountPaid: double.nan,
         ),
         throwsA(isA<AppException>()),
       );
