@@ -322,4 +322,36 @@ describe("Firestore Security Rules", () => {
       await expect(ledgerRef.delete()).rejects.toThrow();
     });
   });
+
+  describe("Rollup Logs", () => {
+    const logData = {
+      executionId: "rollup_123",
+      period: "2024-01",
+      status: "complete",
+      totalUsers: 2,
+      successful: 2,
+      failed: 0,
+      skipped: 0,
+      failedUserIds: [],
+      messages: ["Completed"],
+      startedAt: new Date(),
+    };
+
+    it("denies cross-account reads and all client writes", async () => {
+      await testEnv.withSecurityRulesDisabled(async (context) => {
+        await context.firestore().collection("rollup_logs").doc("run-1").set(logData);
+      });
+
+      const user1Logs = testEnv.authenticatedContext("user-123").firestore().collection("rollup_logs");
+      const user2Logs = testEnv.authenticatedContext("user-456").firestore().collection("rollup_logs");
+
+      await expect(user1Logs.doc("run-1").get()).rejects.toThrow();
+      await expect(user2Logs.doc("run-1").get()).rejects.toThrow();
+      await expect(user1Logs.get()).rejects.toThrow();
+
+      await expect(user1Logs.doc("run-2").set(logData)).rejects.toThrow();
+      await expect(user2Logs.doc("run-1").update({ status: "tampered" })).rejects.toThrow();
+      await expect(user1Logs.doc("run-1").delete()).rejects.toThrow();
+    });
+  });
 });
