@@ -211,6 +211,7 @@ service cloud.firestore {
       // Written by Cloud Functions (admin SDK); clients can only read.
       match /monthly_ledgers/{period} {
         allow read: if isOwner(uid);
+        allow create, update, delete: if false;
       }
 
       // ------------------------------------------------- notifications
