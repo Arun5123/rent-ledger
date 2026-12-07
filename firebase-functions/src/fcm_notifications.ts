@@ -62,7 +62,7 @@ const FCM_CONFIG = {
   BATCH_SIZE: 500,
 } as const;
 
-export const RENT_REMINDER_SCHEDULE = '0 6 5,10,15,30 * *';
+export const RENT_REMINDER_SCHEDULE = '0 6 1,5,10,15,30 * *';
 export const RENT_REMINDER_TIME_ZONE = 'Asia/Kolkata';
 
 export function getRentReminderDate(date: Date = new Date()): {
@@ -404,7 +404,7 @@ export async function handleRentReminders(): Promise<{
 
 /**
  * Scheduled function to send rent reminder notifications.
- * Runs on the 5th, 10th, 15th, or 30th of each month based on user preference.
+ * Runs on the 1st, 5th, 10th, 15th, or 30th of each month based on user preference.
  */
 export const fcmRentReminders = functions.pubsub
   .schedule(RENT_REMINDER_SCHEDULE)

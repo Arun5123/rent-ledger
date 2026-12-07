@@ -38,7 +38,7 @@ Runs on the 1st of every month at 02:00 IST to rebuild the previous month's ledg
 #### `fcmRentReminders`
 Sends FCM push notifications for rent due reminders.
 
-- **Cron**: `0 6 * * 5,10,15,30` (runs at 06:00 on the 5th, 10th, 15th, and 30th)
+- **Cron**: `0 6 1,5,10,15,30 * *` (runs at 06:00 on the 1st, 5th, 10th, 15th, and 30th)
 - **Timezone**: Asia/Kolkata
 - **Purpose**: Push notifications to landlords with pending dues
 - **Behavior**:
@@ -140,7 +140,7 @@ The Cloud Functions serve as the **source of truth** for monthly ledger data and
 
 1. User enables notifications and sets a `rentReminderDay` (1, 5, 10, 15, or 30)
 2. Device tokens are stored in `users/{uid}/devices`
-3. The `fcmRentReminders` function runs on the 5th, 10th, 15th, and 30th at 6:00 AM IST
+3. The `fcmRentReminders` function runs on the 1st, 5th, 10th, 15th, and 30th at 6:00 AM IST
 4. For each user, it:
    - Checks if notifications are enabled and the reminder day matches
    - Calculates pending dues for all active tenants

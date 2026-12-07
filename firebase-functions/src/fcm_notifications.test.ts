@@ -59,8 +59,8 @@ describe('FCM Notifications', () => {
   });
 
   describe('rent reminder scheduler', () => {
-    it('runs at 06:00 IST on supported reminder days', () => {
-      expect(RENT_REMINDER_SCHEDULE).toBe('0 6 5,10,15,30 * *');
+    it('runs at 06:00 IST on every supported reminder day', () => {
+      expect(RENT_REMINDER_SCHEDULE).toBe('0 6 1,5,10,15,30 * *');
       expect(RENT_REMINDER_TIME_ZONE).toBe('Asia/Kolkata');
     });
 
