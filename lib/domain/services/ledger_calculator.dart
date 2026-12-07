@@ -8,6 +8,7 @@ import '../models/monthly_ledger.dart';
 import '../models/property.dart';
 import '../models/report.dart';
 import '../models/tenant.dart';
+import 'due_calculator.dart';
 
 /// Pure aggregation logic behind the dashboard and the reports screen.
 ///
@@ -54,28 +55,12 @@ abstract final class LedgerCalculator {
 
     final activeTenants =
         tenants.where((t) => t.isActive).toList(growable: false);
-    final dues = <TenantDue>[];
-    for (final tenant in activeTenants) {
-      final property = visible.firstWhere(
-        (p) => p.propertyId == tenant.propertyId,
-        orElse: () => Property(
-          propertyId: tenant.propertyId,
-          propertyName: 'Property',
-          address: '',
-          city: '',
-          createdAt: now,
-          updatedAt: now,
-        ),
-      );
-      final due = dueForTenant(
-        tenant: tenant,
-        property: property,
-        transactions: transactions,
-        month: now,
-      );
-      if (due != null && due.dueAmount > 0.5) dues.add(due);
-    }
-    dues.sort((a, b) => b.dueAmount.compareTo(a.dueAmount));
+    final dues = DueCalculator.forActiveTenants(
+      properties: visible,
+      tenants: activeTenants,
+      transactions: transactions,
+      month: now,
+    );
 
     final occupied =
         visible.where((p) => p.currentStatus == PropertyStatus.OCCUPIED).length;
@@ -116,99 +101,11 @@ abstract final class LedgerCalculator {
     required List<LedgerTransaction> transactions,
     required DateTime month,
   }) {
-    final refStart = Formatters.monthStart(month);
-    final refEnd = Formatters.monthEnd(month);
-
-    if (!tenant.isActive) return null;
-    final leaseStart = Formatters.monthStart(tenant.leaseStartDate);
-    if (leaseStart.isAfter(refEnd)) return null;
-
-    final rent = tenant.rentFor(property.baseRent);
-    final maintenance = tenant.maintenanceFor(property.baseMaintenance);
-    final monthlyRent = JsonUtils.money(rent + maintenance);
-    final fixedEb =
-        property.electricityBillingType == ElectricityBillingType.FIXED
-            ? property.fixedEbAmount
-            : 0.0;
-
-    // Index the tenant's transactions by billing period so a payment recorded
-    // later (e.g. September's rent paid in October) still clears September's
-    // due. Transactions with no billing period fall back to their recorded
-    // month.
-    final byPeriod = <String, List<LedgerTransaction>>{};
-    for (final txn in transactions) {
-      if (txn.tenantId != tenant.tenantId) continue;
-      if (txn.recordedAt.isAfter(refEnd)) continue;
-      final period = txn.billingPeriod.isNotEmpty
-          ? txn.billingPeriod
-          : Formatters.periodKey(txn.recordedAt);
-      if (period.compareTo(Formatters.periodKey(refStart)) > 0) continue;
-      byPeriod.putIfAbsent(period, () => <LedgerTransaction>[]).add(txn);
-    }
-
-    var totalDue = 0.0;
-    var totalExpected = 0.0;
-    var totalPaid = 0.0;
-    final duePeriods = <String>[];
-
-    var cursor = leaseStart;
-    while (!cursor.isAfter(refStart)) {
-      final period = Formatters.periodKey(cursor);
-      final start = Formatters.monthStart(cursor);
-      final end = Formatters.monthEnd(cursor);
-
-      var ebRaised = 0.0;
-      var paid = 0.0;
-      var waived = 0.0;
-      for (final txn in (byPeriod[period] ?? const <LedgerTransaction>[])) {
-        final at = txn.recordedAt;
-        final recordedInMonth = !at.isBefore(start) && !at.isAfter(end);
-        final matchesBilling =
-            txn.billingPeriod.isNotEmpty && txn.billingPeriod == period;
-        if (!recordedInMonth && !matchesBilling) continue;
-        if (txn.isWaiver) {
-          waived += txn.amount;
-          continue;
-        }
-        if (txn.type == TransactionType.EB_BILL && txn.isIncome) {
-          ebRaised += txn.amount;
-        }
-        if ((txn.type == TransactionType.RENT_PAYMENT ||
-                txn.type == TransactionType.MAINTENANCE_FEE ||
-                txn.type == TransactionType.EB_BILL) &&
-            txn.isIncome) {
-          paid += txn.amount;
-        }
-      }
-
-      final expectedEb = fixedEb > 0 ? fixedEb : ebRaised;
-      final expectedMonth =
-          math.max(0.0, rent + maintenance + expectedEb - waived);
-      final monthDue = math.max(0.0, expectedMonth - paid);
-
-      totalExpected += expectedMonth;
-      totalPaid += paid;
-      if (monthDue > 0.5) {
-        totalDue += monthDue;
-        duePeriods.add(period);
-      }
-
-      cursor = DateTime(cursor.year, cursor.month + 1);
-    }
-
-    if (totalDue <= 0.5) return null;
-
-    return TenantDue(
-      propertyId: property.propertyId,
-      propertyName: property.propertyName,
-      tenantId: tenant.tenantId,
-      tenantName: tenant.name,
-      dueAmount: JsonUtils.money(totalDue),
-      expectedAmount: JsonUtils.money(totalExpected),
-      paidAmount: JsonUtils.money(totalPaid),
-      monthlyRent: monthlyRent,
-      duePeriods: duePeriods,
-      phone: tenant.phone.isEmpty ? null : tenant.phone,
+    return DueCalculator.forTenant(
+      tenant: tenant,
+      property: property,
+      transactions: transactions,
+      month: month,
     );
   }
 

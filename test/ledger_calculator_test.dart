@@ -3,6 +3,7 @@ import 'package:rentledger/domain/models/enums.dart';
 import 'package:rentledger/domain/models/ledger_transaction.dart';
 import 'package:rentledger/domain/models/property.dart';
 import 'package:rentledger/domain/models/tenant.dart';
+import 'package:rentledger/domain/services/due_calculator.dart';
 import 'package:rentledger/domain/services/ledger_calculator.dart';
 
 void main() {
@@ -56,6 +57,19 @@ void main() {
       expect(dashboard.pendingTenantCount, 1);
       expect(dashboard.duesByTenant.length, 1);
       expect(dashboard.duesByTenant.first.tenantName, 'John Doe');
+    });
+
+    test('shared due service returns sorted dues for active tenants', () {
+      final dues = DueCalculator.forActiveTenants(
+        properties: [property],
+        tenants: [activeTenant],
+        transactions: const [],
+        month: now,
+      );
+
+      expect(dues, hasLength(1));
+      expect(dues.first.tenantId, 't1');
+      expect(dues.first.dueAmount, 16000.0);
     });
 
     test('deducts payments matching billing period or current month', () {

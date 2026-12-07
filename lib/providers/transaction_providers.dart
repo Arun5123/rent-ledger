@@ -8,6 +8,7 @@ import '../domain/models/ledger_transaction.dart';
 import '../domain/models/monthly_ledger.dart';
 import '../domain/models/report.dart';
 import '../domain/services/ledger_calculator.dart';
+import '../domain/services/due_calculator.dart';
 import 'app_providers.dart';
 import 'auth_providers.dart';
 import 'property_providers.dart';
@@ -41,12 +42,9 @@ final propertyTransactionsProvider =
 /// property detail screen never opens a second Firestore listener.
 final tenantTransactionsProvider =
     Provider.family<List<LedgerTransaction>, String>((ref, tenantId) {
-  final all =
-      ref.watch(allTransactionsProvider).valueOrNull ??
-          const <LedgerTransaction>[];
-  return all
-      .where((txn) => txn.tenantId == tenantId)
-      .toList(growable: false)
+  final all = ref.watch(allTransactionsProvider).valueOrNull ??
+      const <LedgerTransaction>[];
+  return all.where((txn) => txn.tenantId == tenantId).toList(growable: false)
     ..sort((a, b) => b.recordedAt.compareTo(a.recordedAt));
 });
 
@@ -87,9 +85,8 @@ class LedgerFilterNotifier extends Notifier<LedgerFilter> {
 /// Every transaction matching the active filter, newest first.
 final filteredTransactionsProvider = Provider<List<LedgerTransaction>>((ref) {
   final filter = ref.watch(ledgerFilterProvider);
-  final all =
-      ref.watch(allTransactionsProvider).valueOrNull ??
-          const <LedgerTransaction>[];
+  final all = ref.watch(allTransactionsProvider).valueOrNull ??
+      const <LedgerTransaction>[];
   return all.where(filter.matches).toList(growable: false)
     ..sort((a, b) => b.recordedAt.compareTo(a.recordedAt));
 });
@@ -97,8 +94,7 @@ final filteredTransactionsProvider = Provider<List<LedgerTransaction>>((ref) {
 /// The immutable bundle handed to [ReportExporter]s.
 final reportBundleProvider = Provider<ReportBundle>((ref) {
   final filter = ref.watch(ledgerFilterProvider);
-  final properties =
-      ref.watch(propertiesProvider).valueOrNull ?? const [];
+  final properties = ref.watch(propertiesProvider).valueOrNull ?? const [];
   return LedgerCalculator.buildReport(
     transactions: ref.watch(filteredTransactionsProvider),
     filter: filter,
@@ -123,8 +119,7 @@ final monthlyLedgerProvider =
   for (final ledger in ledgers) {
     if (ledger.period == period) return ledger;
   }
-  final properties =
-      ref.watch(propertiesProvider).valueOrNull ?? const [];
+  final properties = ref.watch(propertiesProvider).valueOrNull ?? const [];
   final tenants = ref.watch(allTenantsProvider).valueOrNull ?? const [];
   final transactions =
       ref.watch(allTransactionsProvider).valueOrNull ?? const [];
@@ -139,10 +134,23 @@ final monthlyLedgerProvider =
 
 // -------------------------------------------------------------- dashboard
 
+/// Pending dues shared by the dashboard and local reminder scheduler.
+final pendingDuesProvider = Provider<List<TenantDue>>((ref) {
+  final properties = ref.watch(propertiesProvider).valueOrNull ?? const [];
+  final tenants = ref.watch(allTenantsProvider).valueOrNull ?? const [];
+  final transactions =
+      ref.watch(allTransactionsProvider).valueOrNull ?? const [];
+  return DueCalculator.forActiveTenants(
+    properties: properties,
+    tenants: tenants,
+    transactions: transactions,
+    month: DateTime.now(),
+  );
+});
+
 /// Everything the dashboard renders, computed in a single pass.
 final dashboardMetricsProvider = Provider<DashboardMetrics>((ref) {
-  final properties =
-      ref.watch(propertiesProvider).valueOrNull ?? const [];
+  final properties = ref.watch(propertiesProvider).valueOrNull ?? const [];
   final tenants = ref.watch(allTenantsProvider).valueOrNull ?? const [];
   final transactions =
       ref.watch(allTransactionsProvider).valueOrNull ?? const [];

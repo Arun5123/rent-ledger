@@ -11,7 +11,7 @@ import '../../../core/utils/communication_utils.dart';
 import '../../../core/utils/formatters.dart';
 import '../../../core/widgets/common_widgets.dart';
 import '../../../domain/models/enums.dart';
-import '../../../domain/services/ledger_calculator.dart';
+import '../../../domain/services/due_calculator.dart';
 import '../../../domain/models/ledger_transaction.dart';
 import '../../../domain/models/property.dart';
 import '../../../domain/models/tenant.dart';
@@ -228,7 +228,7 @@ class _OverviewTab extends ConsumerWidget {
     if (active == null) {
       pendingThisMonth = 0;
     } else {
-      pendingThisMonth = LedgerCalculator.dueForTenant(
+      pendingThisMonth = DueCalculator.forTenant(
             tenant: active,
             property: property,
             transactions: txns,

@@ -24,7 +24,7 @@ final dueReminderSchedulerProvider = FutureProvider<void>((ref) async {
   final service = ref.watch(notificationServiceProvider);
   final profile = ref.watch(userProfileProvider).valueOrNull;
   final preferences = ref.watch(localPreferencesProvider);
-  final metrics = ref.watch(dashboardMetricsProvider);
+  final dues = ref.watch(pendingDuesProvider);
 
   final enabled =
       profile?.notificationsEnabled ?? preferences.notificationsEnabled;
@@ -33,6 +33,6 @@ final dueReminderSchedulerProvider = FutureProvider<void>((ref) async {
   await service.scheduleReminders(
     enabled: enabled,
     reminderDay: day,
-    dues: metrics.duesByTenant,
+    dues: dues,
   );
 });

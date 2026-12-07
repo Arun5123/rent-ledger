@@ -12,7 +12,7 @@ import '../../../domain/models/enums.dart';
 import '../../../domain/models/ledger_transaction.dart';
 import '../../../domain/models/property.dart';
 import '../../../domain/models/tenant.dart';
-import '../../../domain/services/ledger_calculator.dart';
+import '../../../domain/services/due_calculator.dart';
 import '../../../providers/app_providers.dart';
 import '../../../providers/auth_providers.dart';
 import '../../../providers/property_providers.dart';
@@ -602,7 +602,7 @@ class _TransactionEntrySheetState
             property != null &&
             _type.isRecurringIncome &&
             !_type.usesMeterReading)
-        ? LedgerCalculator.dueForTenant(
+        ? DueCalculator.forTenant(
             tenant: selectedTenant,
             property: property,
             transactions: propertyTransactions,
