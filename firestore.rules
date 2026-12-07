@@ -17,7 +17,7 @@ service cloud.firestore {
 
     // Check if running from Cloud Functions (admin SDK bypass)
     function isAdmin() {
-      return request.auth.token.admin == true;
+      return isSignedIn() && request.auth.token.admin == true;
     }
 
     function validPropertyType(value) {
@@ -50,38 +50,36 @@ service cloud.firestore {
 
     // Validates phone number format - simple sanity check for Indian numbers
     function validPhone(value) {
-      if !(value is string) { return false; }
-      return value.matches('^(\\+91|0)?[0-9]{10}$');
+      return value is string
+        && value.matches('^(\\+91|0)?[0-9]{10}$');
     }
 
     // Validates currency is a 3-letter ISO code
     function validCurrency(value) {
-      if !(value is string) { return false; }
-      return value.matches('^[A-Z]{3}$');
+      return value is string
+        && value.matches('^[A-Z]{3}$');
     }
 
     // Validates notes length
     function validNotes(value) {
-      if value == null { return true; }
-      if !(value is string) { return false; }
-      return value.size() <= 500;
+      return value == null
+        || (value is string && value.size() <= 500);
     }
 
     // Validates URL format for external references
     function validUrl(value) {
-      if value == null { return true; }
-      if !(value is string) { return false; }
-      return value.matches('^https?://.+');
+      return value == null
+        || (value is string && value.matches('^https?://.+'));
     }
 
     // Validates YYYY-MM format for billing period
     function validBillingPeriod(value) {
-      if !(value is string) { return false; }
-      if (!value.matches('^[0-9]{4}-[0-9]{2}$')) { return false; }
-      let parts = value.split('-');
-      let year = int(parts[0]);
-      let month = int(parts[1]);
-      return year >= 2020 && year <= 2100 && month >= 1 && month <= 12;
+      return value is string
+        && value.matches('^[0-9]{4}-[0-9]{2}$')
+        && int(value.split('-')[0]) >= 2020
+        && int(value.split('-')[0]) <= 2100
+        && int(value.split('-')[1]) >= 1
+        && int(value.split('-')[1]) <= 12;
     }
 
     // -------------------------------------------------------- shape checks
@@ -145,13 +143,13 @@ service cloud.firestore {
         && data.recordedAt is timestamp
         && data.createdBy is string && data.createdBy == request.auth.uid
         && data.createdAt is timestamp
-        && (data.tenantId == null || data.tenantId is string)
-        && (data.tenantName == null || data.tenantName is string && data.tenantName.size() <= 100)
-        && (data.ebDetails == null || data.ebDetails is map)
-        && (data.expenseCategory == null || data.expenseCategory is string)
-        && (data.meterPhotoUrl == null || validUrl(data.meterPhotoUrl))
-        && (data.notes == null || validNotes(data.notes))
-        && (data.receiptUrl == null || validUrl(data.receiptUrl));
+        && (!data.keys().hasAny(['tenantId']) || data.tenantId is string)
+        && (!data.keys().hasAny(['tenantName']) || (data.tenantName is string && data.tenantName.size() <= 100))
+        && (!data.keys().hasAny(['ebDetails']) || data.ebDetails is map)
+        && (!data.keys().hasAny(['expenseCategory']) || data.expenseCategory is string)
+        && (!data.keys().hasAny(['meterPhotoUrl']) || validUrl(data.meterPhotoUrl))
+        && (!data.keys().hasAny(['notes']) || validNotes(data.notes))
+        && (!data.keys().hasAny(['receiptUrl']) || validUrl(data.receiptUrl));
     }
 
     function validMonthlyLedger(data) {
@@ -241,7 +239,7 @@ service cloud.firestore {
           && request.resource.data.period == period
           && request.resource.data.year == resource.data.year
           && request.resource.data.month == resource.data.month)
-          || (request.auth.token.admin == true);
+          || isAdmin();
         allow delete: if isOwner(uid);
       }
 

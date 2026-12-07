@@ -62,13 +62,6 @@
       ]
     },
     {
-      "collectionGroup": "properties",
-      "queryScope": "COLLECTION",
-      "fields": [
-        { "fieldPath": "isArchived", "order": "ASCENDING" }
-      ]
-    },
-    {
       "collectionGroup": "tenants",
       "queryScope": "COLLECTION_GROUP",
       "fields": [

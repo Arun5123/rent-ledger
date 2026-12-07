@@ -84,7 +84,7 @@ describe("Firestore Security Rules", () => {
     it("allows owner to read own properties", async () => {
       const user = testEnv.authenticatedContext("user-123");
       const db = user.firestore();
-      const propRef = db.collection("properties").doc("prop-1");
+      const propRef = db.collection("users/user-123/properties").doc("prop-1");
 
       await testEnv.withSecurityRulesDisabled(async (context) => {
         const cdb = context.firestore();
@@ -117,7 +117,7 @@ describe("Firestore Security Rules", () => {
     it("allows owner to create valid transaction", async () => {
       const user = testEnv.authenticatedContext("user-123");
       const db = user.firestore();
-      const txnRef = db.collection("properties/prop-1/transactions").doc("txn-1");
+      const txnRef = db.collection("users/user-123/properties/prop-1/transactions").doc("txn-1");
 
       await testEnv.withSecurityRulesDisabled(async (context) => {
         const cdb = context.firestore();
@@ -155,7 +155,7 @@ describe("Firestore Security Rules", () => {
           createdBy: "user-123",
           createdAt: new Date(),
         })
-      ).resolves.toBeDefined();
+      ).resolves.toBeUndefined();
     });
   });
 
@@ -163,7 +163,7 @@ describe("Firestore Security Rules", () => {
     it("allows owner to read monthly ledger", async () => {
       const user = testEnv.authenticatedContext("user-123");
       const db = user.firestore();
-      const ledgerRef = db.collection("monthly_ledgers").doc("2024-01");
+      const ledgerRef = db.collection("users/user-123/monthly_ledgers").doc("2024-01");
 
       await testEnv.withSecurityRulesDisabled(async (context) => {
         const cdb = context.firestore();
