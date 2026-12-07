@@ -209,6 +209,22 @@ describe("Firestore Security Rules", () => {
   });
 
   describe("Monthly Ledgers", () => {
+    const ledgerData = {
+      period: "2024-01",
+      year: 2024,
+      month: 1,
+      totalRentCollected: 10000,
+      totalMaintenanceCollected: 1000,
+      totalEbCollected: 500,
+      totalOtherIncome: 0,
+      totalExpensesIncurred: 0,
+      pendingDues: 0,
+      pendingTenantCount: 0,
+      propertyBreakdown: {},
+      transactionCount: 1,
+      updatedAt: new Date(),
+    };
+
     it("allows owner to read monthly ledger", async () => {
       const user = testEnv.authenticatedContext("user-123");
       const db = user.firestore();
@@ -216,25 +232,25 @@ describe("Firestore Security Rules", () => {
 
       await testEnv.withSecurityRulesDisabled(async (context) => {
         const cdb = context.firestore();
-        await cdb.collection("users/user-123/monthly_ledgers").doc("2024-01").set({
-          period: "2024-01",
-          year: 2024,
-          month: 1,
-          totalRentCollected: 10000,
-          totalMaintenanceCollected: 1000,
-          totalEbCollected: 500,
-          totalOtherIncome: 0,
-          totalExpensesIncurred: 0,
-          pendingDues: 0,
-          pendingTenantCount: 0,
-          propertyBreakdown: {},
-          transactionCount: 1,
-          updatedAt: new Date(),
-        });
+        await cdb.collection("users/user-123/monthly_ledgers").doc("2024-01").set(ledgerData);
       });
 
       const snap = await ledgerRef.get();
       expect(snap.exists).toBe(true);
+    });
+
+    it("denies owner create, update, and delete", async () => {
+      const user = testEnv.authenticatedContext("user-123");
+      const ledgerRef = user.firestore().collection("users/user-123/monthly_ledgers").doc("2024-01");
+
+      await expect(ledgerRef.set(ledgerData)).rejects.toThrow();
+
+      await testEnv.withSecurityRulesDisabled(async (context) => {
+        await context.firestore().collection("users/user-123/monthly_ledgers").doc("2024-01").set(ledgerData);
+      });
+
+      await expect(ledgerRef.update({ totalRentCollected: 11000 })).rejects.toThrow();
+      await expect(ledgerRef.delete()).rejects.toThrow();
     });
   });
 });
