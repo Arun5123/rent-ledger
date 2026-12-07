@@ -114,6 +114,18 @@ abstract interface class TenantRepository {
     required PaymentMethod paymentMethod,
     String? notes,
   });
+  /// Records a security deposit refund after the tenant has paid their
+  /// outstanding dues. Updates the exit details and creates an
+  /// ADVANCE_REFUND transaction. The refund amount is calculated as:
+  /// (advanceDeposit - totalPending - totalDeductions) - alreadyRefunded
+  Future<void> recordSecurityDepositRefund({
+    required String uid,
+    required Tenant tenant,
+    required double refundAmount,
+    required PaymentMethod paymentMethod,
+    String? transactionRef,
+  });
+
 }
 
 abstract interface class TransactionRepository {
