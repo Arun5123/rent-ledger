@@ -265,6 +265,7 @@ class TenantDue {
     required this.dueAmount,
     required this.expectedAmount,
     required this.paidAmount,
+    required this.remainingBalance,
     this.phone,
     this.monthlyRent = 0,
     this.duePeriods = const <String>[],
@@ -284,6 +285,9 @@ class TenantDue {
 
   /// Period keys (`YYYY-MM`) that still carry an unpaid balance, oldest first.
   final List<String> duePeriods;
+
+  /// Total amount still owed across all periods (for instalment tracking).
+  final double remainingBalance;
 
   double get progress => expectedAmount <= 0 ? 0 : paidAmount / expectedAmount;
 }

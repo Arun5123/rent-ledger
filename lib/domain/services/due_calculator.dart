@@ -161,6 +161,7 @@ abstract final class DueCalculator {
       dueAmount: JsonUtils.money(totalDue),
       expectedAmount: JsonUtils.money(totalExpected),
       paidAmount: JsonUtils.money(totalPaid),
+      remainingBalance: JsonUtils.money(totalDue),
       monthlyRent: monthlyRent,
       duePeriods: duePeriods,
       phone: tenant.phone.isEmpty ? null : tenant.phone,

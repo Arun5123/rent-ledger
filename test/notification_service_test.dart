@@ -85,6 +85,7 @@ void main() {
       dueAmount: 15000.0,
       expectedAmount: 20000.0,
       paidAmount: 5000.0,
+      remainingBalance: 15000.0,
       phone: '9999999999',
       monthlyRent: 15000.0,
       duePeriods: ['2026-10', '2026-11'],

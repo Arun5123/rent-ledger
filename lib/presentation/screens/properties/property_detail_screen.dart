@@ -403,6 +403,8 @@ class _OverviewTab extends ConsumerWidget {
           ),
         ),
         const SizedBox(height: 12),
+        if (active != null) _TenantPaymentSummary(property: property, tenant: active, transactions: txns),
+        const SizedBox(height: 12),
         _Card(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -1954,6 +1956,150 @@ class _DeletePropertyDialogState extends State<_DeletePropertyDialog> {
           ),
           onPressed: _matches ? () => Navigator.of(context).pop(true) : null,
           child: const Text('Delete'),
+        ),
+      ],
+    );
+  }
+}
+
+/// Displays tenant payment summary with balance breakdown.
+class _TenantPaymentSummary extends ConsumerWidget {
+  const _TenantPaymentSummary({
+    required this.property,
+    required this.tenant,
+    required this.transactions,
+  });
+
+  final Property property;
+  final Tenant tenant;
+  final List<LedgerTransaction> transactions;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final theme = Theme.of(context);
+    final now = DateTime.now();
+    final due = DueCalculator.forTenant(
+      tenant: tenant,
+      property: property,
+      transactions: transactions,
+      month: now,
+    );
+
+    if (due == null) {
+      return _Card(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const SectionHeader(title: 'Tenant payment summary'),
+            const SizedBox(height: 8),
+            Text(
+              'All rent payments are up to date.',
+              style: theme.textTheme.bodyMedium?.copyWith(
+                color: theme.colorScheme.onSurfaceVariant,
+              ),
+            ),
+          ],
+        ),
+      );
+    }
+
+    return _Card(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const SectionHeader(title: 'Tenant payment summary'),
+          const SizedBox(height: 8),
+          Row(
+            children: [
+              Expanded(
+                child: _BalanceIndicator(
+                  label: 'Expected',
+                  value: due.expectedAmount,
+                  color: theme.colorScheme.onSurfaceVariant,
+                ),
+              ),
+              const SizedBox(width: 16),
+              Expanded(
+                child: _BalanceIndicator(
+                  label: 'Paid',
+                  value: due.paidAmount,
+                  color: context.ledgerColors.income,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          Row(
+            children: [
+              Expanded(
+                child: _BalanceIndicator(
+                  label: 'Remaining',
+                  value: due.remainingBalance,
+                  color: context.ledgerColors.pending,
+                  emphasize: due.remainingBalance > 0,
+                ),
+              ),
+              const SizedBox(width: 16),
+              Expanded(
+                child: _BalanceIndicator(
+                  label: 'Progress',
+                  value: due.progress * 100,
+                  color: due.progress >= 1 ? context.ledgerColors.income : context.ledgerColors.pending,
+                  suffix: '%',
+                  emphasize: true,
+                ),
+              ),
+            ],
+          ),
+          if (due.duePeriods.isNotEmpty) ...[
+            const SizedBox(height: 12),
+            Text(
+              'Outstanding: ${due.duePeriods.join(', ')}',
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: theme.colorScheme.onSurfaceVariant,
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+class _BalanceIndicator extends StatelessWidget {
+  const _BalanceIndicator({
+    required this.label,
+    required this.value,
+    required this.color,
+    this.suffix = '',
+    this.emphasize = false,
+  });
+
+  final String label;
+  final double value;
+  final Color color;
+  final String suffix;
+  final bool emphasize;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          '$label${suffix.isEmpty ? '' : ' ($suffix)'}',
+          style: theme.textTheme.labelSmall?.copyWith(
+            color: theme.colorScheme.onSurfaceVariant,
+          ),
+        ),
+        const SizedBox(height: 4),
+        Text(
+          Formatters.currencyShort(value),
+          style: theme.textTheme.titleMedium?.copyWith(
+            fontWeight: emphasize ? FontWeight.w700 : FontWeight.w600,
+            color: color,
+          ),
         ),
       ],
     );

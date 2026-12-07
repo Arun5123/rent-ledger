@@ -126,6 +126,7 @@ class LedgerTransaction {
     this.isReversal = false,
     this.reversesTransactionId,
     this.reversalReason,
+    this.instalmentOf,
   });
 
   final String transactionId;
@@ -158,6 +159,7 @@ class LedgerTransaction {
   final bool isReversal;
   final String? reversesTransactionId;
   final String? reversalReason;
+  final String? instalmentOf;
 
   bool get isIncome => category == TransactionCategory.INCOME;
   bool get isExpense => category == TransactionCategory.EXPENSE;
@@ -222,6 +224,7 @@ class LedgerTransaction {
       reversesTransactionId:
           JsonUtils.toNullableStr(json['reversesTransactionId']),
       reversalReason: JsonUtils.toNullableStr(json['reversalReason']),
+      instalmentOf: JsonUtils.toNullableStr(json['instalmentOf']),
     );
   }
 
@@ -247,6 +250,7 @@ class LedgerTransaction {
         'isReversal': isReversal,
         'reversesTransactionId': reversesTransactionId,
         'reversalReason': reversalReason,
+        'instalmentOf': instalmentOf,
       };
 
   LedgerTransaction copyWith({
