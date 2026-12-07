@@ -33,12 +33,15 @@ var __importStar = (this && this.__importStar) || (function () {
     };
 })();
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.testExports = exports.rebuildLedgersBatch = exports.rebuildLedgerForPeriod = exports.onTenantChange = exports.onTransactionChange = exports.monthlyLedgerRollup = void 0;
+exports.testExports = exports.rebuildLedgersBatch = exports.rebuildLedgerForPeriod = exports.onTenantChange = exports.onTransactionChange = exports.monthlyLedgerRollup = exports.sendFcmRentReminder = exports.fcmCleanupTokens = exports.fcmRentReminders = void 0;
 const functions = __importStar(require("firebase-functions"));
 const admin = __importStar(require("firebase-admin"));
 const ledger_rollup_1 = require("./ledger_rollup");
 const types_1 = require("./types");
 const fcm_notifications_1 = require("./fcm_notifications");
+Object.defineProperty(exports, "fcmRentReminders", { enumerable: true, get: function () { return fcm_notifications_1.fcmRentReminders; } });
+Object.defineProperty(exports, "fcmCleanupTokens", { enumerable: true, get: function () { return fcm_notifications_1.fcmCleanupTokens; } });
+Object.defineProperty(exports, "sendFcmRentReminder", { enumerable: true, get: function () { return fcm_notifications_1.sendFcmRentReminder; } });
 admin.initializeApp();
 const db = admin.firestore();
 /**
@@ -238,18 +241,7 @@ exports.onTenantChange = functions.firestore
     .document('users/{uid}/properties/{propertyId}/tenants/{tenantId}')
     .onWrite(async (change, context) => {
     const { uid } = context.params;
-    const after = change.after.data();
-    if (!after) {
-        return null;
-    }
-    if (after.status !== 'ACTIVE') {
-        return null;
-    }
-    const leaseStart = after.leaseStartDate?.toDate();
     const now = new Date();
-    if (!leaseStart || leaseStart > now) {
-        return null;
-    }
     const currentPeriod = (0, ledger_rollup_1.formatPeriod)(now);
     try {
         await (0, ledger_rollup_1.rebuildMonthlyLedger)(db, uid, currentPeriod);
@@ -272,15 +264,11 @@ exports.rebuildLedgerForPeriod = functions.https.onCall(async (data, context) =>
     if (!period || typeof period !== 'string') {
         throw new functions.https.HttpsError('invalid-argument', 'Must provide a valid period string (YYYY-MM)');
     }
-    const parts = period.split('-');
-    if (parts.length !== 2) {
-        throw new functions.https.HttpsError('invalid-argument', 'Period must be in YYYY-MM format');
+    try {
+        (0, ledger_rollup_1.parsePeriod)(period);
     }
-    const [yearStr, monthStr] = parts;
-    const year = parseInt(yearStr, 10);
-    const month = parseInt(monthStr, 10);
-    if (isNaN(year) || isNaN(month) || month < 1 || month > 12) {
-        throw new functions.https.HttpsError('invalid-argument', 'Invalid year or month in period');
+    catch {
+        throw new functions.https.HttpsError('invalid-argument', 'Period must be in YYYY-MM format');
     }
     try {
         const ledger = await (0, ledger_rollup_1.rebuildMonthlyLedger)(db, uid, period);
@@ -327,5 +315,8 @@ exports.testExports = {
     formatPeriod: ledger_rollup_1.formatPeriod,
     sendFcmToToken: fcm_notifications_1.sendFcmToToken,
     calculatePendingDues: fcm_notifications_1.calculatePendingDues,
+    fcmRentReminders: fcm_notifications_1.fcmRentReminders,
+    fcmCleanupTokens: fcm_notifications_1.fcmCleanupTokens,
+    sendFcmRentReminder: fcm_notifications_1.sendFcmRentReminder,
 };
 //# sourceMappingURL=index.js.map

@@ -2,13 +2,14 @@
   "name": "rent-ledger-functions",
   "version": "1.0.0",
   "description": "Cloud Functions for monthly ledger rollup",
-  "main": "src/index.ts",
+  "main": "lib/index.js",
   "scripts": {
     "build": "tsc",
     "lint": "eslint src/**/*.ts --fix",
     "format": "prettier --write 'src/**/*.ts'",
     "test": "jest",
     "test:coverage": "jest --coverage",
+    "smoke": "node scripts/deployment-smoke-check.js --local",
     "deploy": "firebase deploy --only functions",
     "emulate": "firebase emulators:start --only functions",
     "watch": "tsc --watch"

@@ -5,7 +5,10 @@
   },
   "functions": {
     "source": "firebase-functions",
-    "runtime": "nodejs18"
+    "runtime": "nodejs18",
+    "predeploy": [
+      "npm --prefix \"$RESOURCE_DIR\" run build"
+    ]
   },
   "emulators": {
     "auth": {

@@ -1,6 +1,7 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.parsePeriod = parsePeriod;
+exports.deduplicateTransactions = deduplicateTransactions;
 exports.formatPeriod = formatPeriod;
 exports.isIncome = isIncome;
 exports.isRecurringIncome = isRecurringIncome;
@@ -11,11 +12,23 @@ const firestore_1 = require("firebase-admin/firestore");
 const types_1 = require("./types");
 /** Helper to parse YYYY-MM string to year, month */
 function parsePeriod(period) {
+    if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(period)) {
+        throw new Error(`Invalid period: ${period}. Expected YYYY-MM.`);
+    }
     const parts = period.split('-');
     return {
         year: parseInt(parts[0], 10),
         month: parseInt(parts[1], 10),
     };
+}
+/** Remove duplicate transaction documents before aggregating a period. */
+function deduplicateTransactions(transactions) {
+    return Array.from(new Map(transactions.map((transaction, index) => [
+        transaction.transactionId
+            ? `${transaction.propertyId}:${transaction.transactionId}`
+            : `${transaction.propertyId}-${index}`,
+        transaction,
+    ])).values());
 }
 /** Helper to format year-month from date */
 function formatPeriod(date) {
@@ -51,7 +64,10 @@ function calculatePendingDues(tenant, property, transactions, targetPeriod) {
     }
     // Calculate expected rent for the period
     const daysInPeriod = periodEnd.getDate();
-    const daysOccupied = Math.min(periodEnd.getDate(), periodEnd.getDate() - Math.max(1, leaseStart.getDate()) + 1);
+    const daysOccupied = leaseStart.getFullYear() === periodDate[0] &&
+        leaseStart.getMonth() + 1 === periodDate[1]
+        ? periodEnd.getDate() - leaseStart.getDate() + 1
+        : periodEnd.getDate();
     // Use override values if present
     const baseRent = tenant.rentOverride ?? property.baseRent;
     const baseMaintenance = tenant.maintenanceOverride ?? property.baseMaintenance;
@@ -87,14 +103,10 @@ async function rebuildMonthlyLedger(db, uid, period) {
         txnSnap.forEach((doc) => {
             transactions.push(doc.data());
         });
-        // Also include WAIVER transactions (they affect counts but not amounts)
-        const waiverSnap = await txnCol
-            .where('type', '==', types_1.TransactionType.WAIVER)
-            .get();
-        waiverSnap.forEach((doc) => {
-            transactions.push(doc.data());
-        });
     }
+    // Keep the rollup scoped to the requested period and protect against
+    // duplicate reads in legacy data.
+    const periodTransactions = deduplicateTransactions(transactions);
     // Fetch tenants for pending dues calculation
     const tenants = {};
     for (const propId of Object.keys(properties)) {
@@ -126,7 +138,7 @@ async function rebuildMonthlyLedger(db, uid, period) {
     let totalOtherIncome = 0;
     let totalExpenses = 0;
     let txnCount = 0;
-    for (const txn of transactions) {
+    for (const txn of periodTransactions) {
         const propId = txn.propertyId;
         // Skip if property not found
         if (!propertyBreakdown[propId])
@@ -171,7 +183,7 @@ async function rebuildMonthlyLedger(db, uid, period) {
         const prop = properties[tenant.propertyId];
         if (!prop)
             continue;
-        const tenantTxns = transactions.filter((t) => t.tenantId === tenant.tenantId);
+        const tenantTxns = periodTransactions.filter((t) => t.tenantId === tenant.tenantId);
         const { pendingDues: due } = calculatePendingDues(tenant, prop, tenantTxns, period);
         if (due > 0.5) {
             pendingDues += due;
@@ -200,12 +212,8 @@ async function rebuildMonthlyLedger(db, uid, period) {
 }
 /** Batch rollup for all months in a given date range */
 async function rebuildLedgersInRange(db, uid, firstPeriod, lastPeriod) {
-    const [firstYear, firstMonth] = firstPeriod
-        .split('-')
-        .map((p) => parseInt(p, 10));
-    const [lastYear, lastMonth] = lastPeriod
-        .split('-')
-        .map((p) => parseInt(p, 10));
+    const { year: firstYear, month: firstMonth } = parsePeriod(firstPeriod);
+    const { year: lastYear, month: lastMonth } = parsePeriod(lastPeriod);
     const results = [];
     let year = firstYear;
     let month = firstMonth;

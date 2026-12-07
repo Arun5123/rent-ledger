@@ -49,6 +49,23 @@ describe('ledger_rollup', () => {
         it('handles single digit month', () => {
             expect((0, ledger_rollup_1.parsePeriod)('2024-05')).toEqual({ year: 2024, month: 5 });
         });
+        it.each(['2024-00', '2024-13', '2024-1', '2024/01', 'invalid'])('rejects malformed period %s', (period) => {
+            expect(() => (0, ledger_rollup_1.parsePeriod)(period)).toThrow('Expected YYYY-MM');
+        });
+    });
+    describe('deduplicateTransactions', () => {
+        it('keeps one record per transaction ID', () => {
+            const original = createMockTransaction({ amount: 10000 });
+            const duplicate = createMockTransaction({ amount: 99999 });
+            expect((0, ledger_rollup_1.deduplicateTransactions)([original, duplicate])).toEqual([
+                duplicate,
+            ]);
+        });
+        it('does not collapse records without IDs', () => {
+            const first = createMockTransaction({ transactionId: '' });
+            const second = createMockTransaction({ transactionId: '' });
+            expect((0, ledger_rollup_1.deduplicateTransactions)([first, second])).toHaveLength(2);
+        });
     });
     describe('formatPeriod', () => {
         it('formats date as YYYY-MM with padded month', () => {
@@ -82,6 +99,25 @@ describe('ledger_rollup', () => {
         it('returns false for other types', () => {
             expect((0, ledger_rollup_1.isRecurringIncome)('ADVANCE_RECEIVED')).toBe(false);
             expect((0, ledger_rollup_1.isRecurringIncome)('PROPERTY_EXPENSE')).toBe(false);
+        });
+    });
+    describe('calculatePendingDues', () => {
+        it('charges a full month when the lease started earlier', () => {
+            const tenant = {
+                tenantId: 'tenant-001',
+                propertyId: 'prop-001',
+                ownerId: 'user-001',
+                name: 'Long-term tenant',
+                phone: '9876543210',
+                leaseStartDate: firestore_1.Timestamp.fromDate(new Date('2026-09-16')),
+                status: 'ACTIVE',
+                advanceDepositAmount: 0,
+                createdAt: firestore_1.Timestamp.now(),
+                updatedAt: firestore_1.Timestamp.now(),
+            };
+            const result = (0, ledger_rollup_1.calculatePendingDues)(tenant, createMockProperty(), [], '2026-10');
+            expect(result.pendingDues).toBe(11000);
+            expect(result.isOverdue).toBe(true);
         });
     });
 });

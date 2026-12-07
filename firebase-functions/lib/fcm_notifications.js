@@ -33,7 +33,10 @@ var __importStar = (this && this.__importStar) || (function () {
     };
 })();
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.testExports = exports.sendFcmRentReminder = exports.fcmCleanupTokens = exports.fcmRentReminders = void 0;
+exports.testExports = exports.sendFcmRentReminder = exports.fcmCleanupTokens = exports.fcmRentReminders = exports.RENT_REMINDER_TIME_ZONE = exports.RENT_REMINDER_SCHEDULE = exports.SUPPORTED_RENT_REMINDER_DAYS = void 0;
+exports.isSupportedRentReminderDay = isSupportedRentReminderDay;
+exports.getRentReminderDate = getRentReminderDate;
+exports.buildRentReminderMessage = buildRentReminderMessage;
 exports.sendFcmToToken = sendFcmToToken;
 exports.sendFcmBatch = sendFcmBatch;
 exports.calculatePendingDues = calculatePendingDues;
@@ -68,6 +71,48 @@ const FCM_CONFIG = {
     RETRY_ATTEMPTS: 3,
     BATCH_SIZE: 500,
 };
+exports.SUPPORTED_RENT_REMINDER_DAYS = [1, 5, 10, 15, 30];
+exports.RENT_REMINDER_SCHEDULE = `0 6 ${exports.SUPPORTED_RENT_REMINDER_DAYS.join(',')} * *`;
+exports.RENT_REMINDER_TIME_ZONE = 'Asia/Kolkata';
+function isSupportedRentReminderDay(value) {
+    return typeof value === 'number'
+        && exports.SUPPORTED_RENT_REMINDER_DAYS.includes(value);
+}
+function getRentReminderDate(date = new Date()) {
+    const parts = new Intl.DateTimeFormat('en-US', {
+        timeZone: exports.RENT_REMINDER_TIME_ZONE,
+        year: 'numeric',
+        month: '2-digit',
+        day: '2-digit',
+    }).formatToParts(date);
+    const values = Object.fromEntries(parts
+        .filter((part) => part.type !== 'literal')
+        .map((part) => [part.type, part.value]));
+    return {
+        day: Number(values.day),
+        period: `${values.year}-${values.month}`,
+    };
+}
+function buildRentReminderMessage(tenantId, tenantName, period, totalDue, amount, propertyId) {
+    return {
+        notification: {
+            title: 'Rent due reminder',
+            body: amount === undefined
+                ? `Rent due for ${tenantName}. Tap to review payment options.`
+                : `Rent due for ${tenantName}: ₹${amount.toFixed(0)}. Tap to review payment options.`,
+        },
+        data: {
+            click_action: 'OPEN_TENANT_DETAILS',
+            tenant_id: tenantId,
+            property_id: propertyId ?? '',
+            ...(amount === undefined ? {} : { amount: amount.toFixed(2) }),
+            period,
+            rental_period: period,
+            tenant_count: '1',
+            total_due: totalDue.toFixed(2),
+        },
+    };
+}
 /**
  * Sends an FCM message to a single device token.
  * Updates the lastUsedAt timestamp on success.
@@ -214,19 +259,8 @@ async function sendRemindersForUser(db, uid, period) {
     for (let i = 0; i < pending.tenantIds.length; i++) {
         const tenantId = pending.tenantIds[i];
         const tenantName = pending.tenantNames[i];
-        const message = {
-            notification: {
-                title: 'Rent due reminder',
-                body: `Rent due for ${tenantName}. Tap to review payment options.`,
-            },
-            data: {
-                click_action: 'OPEN_TENANT_DETAILS',
-                tenant_id: tenantId,
-                rental_period: period,
-                tenant_count: pending.tenantIds.length.toString(),
-                total_due: pending.totalDue.toFixed(2),
-            },
-        };
+        const message = buildRentReminderMessage(tenantId, tenantName, period, pending.totalDue);
+        message.data.tenant_count = pending.tenantIds.length.toString();
         for (const token of tokens) {
             const sent = await sendFcmToToken(db, uid, token, message);
             if (sent)
@@ -241,9 +275,7 @@ async function sendRemindersForUser(db, uid, period) {
  */
 async function handleRentReminders() {
     const db = admin.firestore();
-    const now = new Date();
-    const reminderDay = now.getDate();
-    const period = `${now.getFullYear()}-${(now.getMonth() + 1).toString().padStart(2, '0')}`;
+    const { day: reminderDay, period } = getRentReminderDate();
     console.log(`[FCM] Running rent reminders for day ${reminderDay}, period ${period}`);
     // Find all users who have active properties
     const propertiesSnap = await db
@@ -263,7 +295,8 @@ async function handleRentReminders() {
         const userData = userSnap.data();
         if (!userData?.notificationsEnabled)
             continue;
-        if (reminderDay === userData.rentReminderDay) {
+        if (isSupportedRentReminderDay(userData?.rentReminderDay)
+            && reminderDay === userData.rentReminderDay) {
             console.log(`[FCM] Sending rent reminders for user ${uid}`);
             const result = await sendRemindersForUser(db, uid, period);
             totalNotifications += result.notificationsSent;
@@ -277,11 +310,11 @@ async function handleRentReminders() {
 }
 /**
  * Scheduled function to send rent reminder notifications.
- * Runs on the 5th, 10th, 15th, or 30th of each month based on user preference.
+ * Runs on the 1st, 5th, 10th, 15th, or 30th of each month based on user preference.
  */
 exports.fcmRentReminders = functions.pubsub
-    .schedule('0 6 * * 5,10,15,30')
-    .timeZone('Asia/Kolkata')
+    .schedule(exports.RENT_REMINDER_SCHEDULE)
+    .timeZone(exports.RENT_REMINDER_TIME_ZONE)
     .onRun(async () => {
     return handleRentReminders();
 });
@@ -328,8 +361,17 @@ exports.sendFcmRentReminder = functions.https.onCall(async (data, context) => {
     }
     const { uid } = context.auth;
     const { tenantId, propertyId, amount, period } = data;
-    if (!tenantId || !amount || typeof amount !== 'number') {
-        throw new functions.https.HttpsError('invalid-argument', 'Must provide tenantId and amount');
+    if (typeof tenantId !== 'string' ||
+        tenantId.trim().length === 0 ||
+        typeof propertyId !== 'string' ||
+        propertyId.trim().length === 0 ||
+        typeof amount !== 'number' ||
+        !Number.isFinite(amount) ||
+        amount <= 0) {
+        throw new functions.https.HttpsError('invalid-argument', 'Must provide tenantId, propertyId, and a positive amount');
+    }
+    if (period !== undefined && !/^\d{4}-(0[1-9]|1[0-2])$/.test(period)) {
+        throw new functions.https.HttpsError('invalid-argument', 'Period must be in YYYY-MM format');
     }
     try {
         const db = admin.firestore();
@@ -362,22 +404,7 @@ exports.sendFcmRentReminder = functions.https.onCall(async (data, context) => {
             const ledger = ledgerSnap.data();
             totalDue = ledger.pendingDues.toFixed(2);
         }
-        const message = {
-            notification: {
-                title: 'Rent due reminder',
-                body: `Rent due for ${tenantName}: ₹${amount.toFixed(0)}. Tap to review payment options.`,
-            },
-            data: {
-                click_action: 'OPEN_TENANT_DETAILS',
-                tenant_id: tenantId,
-                property_id: propertyId ?? '',
-                amount: amount.toFixed(2),
-                period: period ?? '',
-                rental_period: period ?? '',
-                tenant_count: '1',
-                total_due: totalDue,
-            },
-        };
+        const message = buildRentReminderMessage(tenantId, tenantName, period ?? '', Number(totalDue), amount, propertyId);
         let sentCount = 0;
         for (const deviceDoc of devicesSnap.docs) {
             const device = deviceDoc.data();
@@ -388,6 +415,8 @@ exports.sendFcmRentReminder = functions.https.onCall(async (data, context) => {
         return { success: true, notificationsSent: sentCount };
     }
     catch (error) {
+        if (error instanceof functions.https.HttpsError)
+            throw error;
         console.error('Failed to send immediate reminder:', error);
         throw new functions.https.HttpsError('internal', `Failed to send notification: ${error instanceof Error ? error.message : String(error)}`);
     }
@@ -397,5 +426,6 @@ exports.testExports = {
     sendFcmToToken,
     sendFcmBatch,
     calculatePendingDues,
+    buildRentReminderMessage,
 };
 //# sourceMappingURL=fcm_notifications.js.map

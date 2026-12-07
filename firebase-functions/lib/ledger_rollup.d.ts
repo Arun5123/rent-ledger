@@ -5,6 +5,8 @@ export declare function parsePeriod(period: string): {
     year: number;
     month: number;
 };
+/** Remove duplicate transaction documents before aggregating a period. */
+export declare function deduplicateTransactions(transactions: LedgerTransactionData[]): LedgerTransactionData[];
 /** Helper to format year-month from date */
 export declare function formatPeriod(date: Date): string;
 /** Check if a transaction is income */

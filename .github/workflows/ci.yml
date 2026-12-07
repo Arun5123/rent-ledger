@@ -94,6 +94,9 @@ jobs:
           npm run build
           firebase deploy --only functions --project ${{ secrets.FIREBASE_PROJECT_ID }} --token ${{ secrets.FIREBASE_TOKEN }}
 
+      - name: Smoke check deployed Functions
+        run: node firebase-functions/scripts/deployment-smoke-check.js --project "${{ secrets.FIREBASE_PROJECT_ID }}" --token "${{ secrets.FIREBASE_TOKEN }}"
+
       - name: Deploy Firestore Rules
         run: |
           firebase deploy --only firestore:rules,firestore:indexes --project ${{ secrets.FIREBASE_PROJECT_ID }} --token ${{ secrets.FIREBASE_TOKEN }}

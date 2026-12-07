@@ -29,6 +29,14 @@ export interface DeviceTokenData {
     createdAt: Timestamp;
     lastUsedAt?: Timestamp;
 }
+export declare const SUPPORTED_RENT_REMINDER_DAYS: readonly [1, 5, 10, 15, 30];
+export declare const RENT_REMINDER_SCHEDULE: string;
+export declare const RENT_REMINDER_TIME_ZONE = "Asia/Kolkata";
+export declare function isSupportedRentReminderDay(value: unknown): value is (typeof SUPPORTED_RENT_REMINDER_DAYS)[number];
+export declare function getRentReminderDate(date?: Date): {
+    day: number;
+    period: string;
+};
 /**
  * Result of sending FCM to multiple devices.
  */
@@ -37,6 +45,7 @@ export interface FcmSendResult {
     messageId?: string;
     error?: string;
 }
+export declare function buildRentReminderMessage(tenantId: string, tenantName: string, period: string, totalDue: number, amount?: number, propertyId?: string): FcmMessage;
 /**
  * Sends an FCM message to a single device token.
  * Updates the lastUsedAt timestamp on success.
@@ -71,7 +80,7 @@ export declare function handleRentReminders(): Promise<{
 }>;
 /**
  * Scheduled function to send rent reminder notifications.
- * Runs on the 5th, 10th, 15th, or 30th of each month based on user preference.
+ * Runs on the 1st, 5th, 10th, 15th, or 30th of each month based on user preference.
  */
 export declare const fcmRentReminders: functions.CloudFunction<unknown>;
 /**
@@ -87,4 +96,5 @@ export declare const testExports: {
     sendFcmToToken: typeof sendFcmToToken;
     sendFcmBatch: typeof sendFcmBatch;
     calculatePendingDues: typeof calculatePendingDues;
+    buildRentReminderMessage: typeof buildRentReminderMessage;
 };
