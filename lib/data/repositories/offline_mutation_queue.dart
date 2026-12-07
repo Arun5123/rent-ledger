@@ -8,16 +8,21 @@ class OfflineMutationQueue {
   OfflineMutationQueue({
     FirebaseFirestore? firestore,
     SharedPreferences? preferences,
+    this.userId,
   })  : _db = firestore,
         _preferences = preferences == null
             ? SharedPreferences.getInstance()
             : Future<SharedPreferences>.value(preferences);
 
-  static const _storageKey = 'offline_mutation_queue';
+  static const _storageKeyPrefix = 'offline_mutation_queue';
 
   final FirebaseFirestore? _db;
   final Future<SharedPreferences> _preferences;
+  final String? userId;
   Future<void> _writeLock = Future<void>.value();
+
+  String get _storageKey =>
+      '$_storageKeyPrefix:${userId == null || userId!.isEmpty ? 'anonymous' : userId}';
 
   Future<int> get pendingCount async => (await _read()).length;
 
@@ -25,7 +30,12 @@ class OfflineMutationQueue {
     if (writes.isEmpty) return;
     await _synchronized(() async {
       final mutations = await _read();
-      mutations.add(QueuedFirestoreMutation(writes: writes));
+      mutations.add(
+        QueuedFirestoreMutation(
+          id: _newMutationId(),
+          writes: writes,
+        ),
+      );
       await _save(mutations);
     });
   }
@@ -56,13 +66,18 @@ class OfflineMutationQueue {
     if (raw == null || raw.isEmpty) return <QueuedFirestoreMutation>[];
     final decoded = jsonDecode(raw);
     if (decoded is! List) return <QueuedFirestoreMutation>[];
-    return decoded
-        .whereType<Map>()
-        .map((mutation) => QueuedFirestoreMutation.fromJson(
-              Map<String, dynamic>.from(mutation),
-            ))
-        .toList(growable: true);
+    return decoded.whereType<Map>().map((mutation) {
+      final parsed = QueuedFirestoreMutation.fromJson(
+        Map<String, dynamic>.from(mutation),
+      );
+      return parsed.id.isEmpty ? parsed.copyWith(id: _newMutationId()) : parsed;
+    }).toList(growable: true);
   }
+
+  static int _idCounter = 0;
+
+  static String _newMutationId() =>
+      '${DateTime.now().toUtc().microsecondsSinceEpoch}-${++_idCounter}';
 
   Future<void> _save(List<QueuedFirestoreMutation> mutations) async {
     final prefs = await _preferences;
@@ -193,19 +208,29 @@ class QueuedFirestoreWrite {
 }
 
 class QueuedFirestoreMutation {
-  const QueuedFirestoreMutation({required this.writes});
+  const QueuedFirestoreMutation({this.id = '', required this.writes});
 
+  final String id;
   final List<QueuedFirestoreWrite> writes;
+
+  QueuedFirestoreMutation copyWith({String? id}) => QueuedFirestoreMutation(
+        id: id ?? this.id,
+        writes: writes,
+      );
 
   factory QueuedFirestoreMutation.fromJson(Map<String, dynamic> json) =>
       QueuedFirestoreMutation(
+        id: json['id'] as String? ?? '',
         writes: (json['writes'] as List? ?? const [])
-            .whereType<Map<String, dynamic>>()
-            .map(QueuedFirestoreWrite.fromJson)
+            .whereType<Map>()
+            .map((write) => QueuedFirestoreWrite.fromJson(
+                  Map<String, dynamic>.from(write),
+                ))
             .toList(growable: false),
       );
 
   Map<String, dynamic> toJson() => <String, dynamic>{
+        'id': id,
         'writes': writes.map((write) => write.toJson()).toList(),
       };
 }

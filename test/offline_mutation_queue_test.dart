@@ -13,7 +13,10 @@ void main() {
     });
 
     test('persists mutations across queue instances', () async {
-      final queue = OfflineMutationQueue(preferences: preferences);
+      final queue = OfflineMutationQueue(
+        preferences: preferences,
+        userId: 'u1',
+      );
       await queue.enqueueBatch(<QueuedFirestoreWrite>[
         const QueuedFirestoreWrite(
           path: 'users/u1/properties/p1',
@@ -23,28 +26,57 @@ void main() {
         ),
       ]);
 
-      final restored = OfflineMutationQueue(preferences: preferences);
+      final restored = OfflineMutationQueue(
+        preferences: preferences,
+        userId: 'u1',
+      );
       expect(await restored.pendingCount, 1);
     });
 
-    test('serializes all supported write operations', () {
-      const mutation = QueuedFirestoreMutation(writes: <QueuedFirestoreWrite>[
-        QueuedFirestoreWrite(
+    test('isolates mutations by authenticated user', () async {
+      await OfflineMutationQueue(
+        preferences: preferences,
+        userId: 'u1',
+      ).enqueueBatch(<QueuedFirestoreWrite>[
+        const QueuedFirestoreWrite(
           path: 'users/u1/properties/p1',
           operation: QueuedWriteOperation.set,
-          data: <String, dynamic>{'name': 'Flat'},
-        ),
-        QueuedFirestoreWrite(
-          path: 'users/u1/properties/p1',
-          operation: QueuedWriteOperation.update,
-        ),
-        QueuedFirestoreWrite(
-          path: 'users/u1/properties/p1',
-          operation: QueuedWriteOperation.delete,
         ),
       ]);
 
+      expect(
+        await OfflineMutationQueue(preferences: preferences, userId: 'u1')
+            .pendingCount,
+        1,
+      );
+      expect(
+        await OfflineMutationQueue(preferences: preferences, userId: 'u2')
+            .pendingCount,
+        0,
+      );
+    });
+
+    test('serializes all supported write operations', () {
+      const mutation = QueuedFirestoreMutation(
+          id: 'mutation-1',
+          writes: <QueuedFirestoreWrite>[
+            QueuedFirestoreWrite(
+              path: 'users/u1/properties/p1',
+              operation: QueuedWriteOperation.set,
+              data: <String, dynamic>{'name': 'Flat'},
+            ),
+            QueuedFirestoreWrite(
+              path: 'users/u1/properties/p1',
+              operation: QueuedWriteOperation.update,
+            ),
+            QueuedFirestoreWrite(
+              path: 'users/u1/properties/p1',
+              operation: QueuedWriteOperation.delete,
+            ),
+          ]);
+
       final restored = QueuedFirestoreMutation.fromJson(mutation.toJson());
+      expect(restored.id, 'mutation-1');
       expect(
           restored.writes.map((write) => write.operation),
           <QueuedWriteOperation>[
@@ -55,7 +87,8 @@ void main() {
     });
 
     test('serializes dates and server timestamps in write data', () async {
-      final queue = OfflineMutationQueue(preferences: preferences);
+      final queue =
+          OfflineMutationQueue(preferences: preferences, userId: 'u1');
       final recordedAt = DateTime.utc(2026, 12, 7, 9, 39);
 
       await queue.enqueueBatch(<QueuedFirestoreWrite>[
@@ -69,16 +102,19 @@ void main() {
         ),
       ]);
 
-      final stored = preferences.getString('offline_mutation_queue');
+      final stored = preferences.getString('offline_mutation_queue:u1');
       expect(stored, isNotNull);
       expect(stored, contains('__offline_type'));
+      expect(stored, contains('id'));
 
-      final restored = OfflineMutationQueue(preferences: preferences);
+      final restored =
+          OfflineMutationQueue(preferences: preferences, userId: 'u1');
       expect(await restored.pendingCount, 1);
     });
 
     test('serializes Firestore timestamps used by model payloads', () async {
-      final queue = OfflineMutationQueue(preferences: preferences);
+      final queue =
+          OfflineMutationQueue(preferences: preferences, userId: 'u1');
 
       await queue.enqueueBatch(<QueuedFirestoreWrite>[
         QueuedFirestoreWrite(
@@ -91,7 +127,7 @@ void main() {
       ]);
 
       expect(await queue.pendingCount, 1);
-      expect(preferences.getString('offline_mutation_queue'),
+      expect(preferences.getString('offline_mutation_queue:u1'),
           contains('timestamp'));
     });
   });

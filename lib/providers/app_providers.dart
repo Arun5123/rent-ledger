@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:connectivity_plus/connectivity_plus.dart';
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -82,8 +83,15 @@ final firestoreProvider = Provider<FirebaseFirestore>(
   (ref) => FirebaseFirestore.instance,
 );
 
+final authenticatedUidProvider = StreamProvider<String?>((ref) {
+  return FirebaseAuth.instance.authStateChanges().map((user) => user?.uid);
+});
+
 final offlineMutationQueueProvider = Provider<OfflineMutationQueue>((ref) {
-  final queue = OfflineMutationQueue(firestore: ref.watch(firestoreProvider));
+  final queue = OfflineMutationQueue(
+    firestore: ref.watch(firestoreProvider),
+    userId: ref.watch(authenticatedUidProvider).valueOrNull,
+  );
   unawaited(queue.flush());
   ref.listen<AsyncValue<bool>>(isOnlineProvider, (_, next) {
     if (next.valueOrNull == true) unawaited(queue.flush());
