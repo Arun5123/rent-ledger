@@ -4,13 +4,20 @@ import '../../core/constants/firestore_paths.dart';
 import '../../domain/models/auth_user.dart';
 import '../../domain/models/user_profile.dart';
 import '../../domain/repositories/repositories.dart';
+import 'offline_mutation_queue.dart';
 import 'repository_guard.dart';
 
 class FirestoreUserRepository implements UserRepository {
-  FirestoreUserRepository({FirebaseFirestore? firestore})
-      : _db = firestore ?? FirebaseFirestore.instance;
+  FirestoreUserRepository({
+    FirebaseFirestore? firestore,
+    OfflineMutationQueue? mutationQueue,
+  })  : _db = firestore ?? FirebaseFirestore.instance,
+        _mutationQueue = mutationQueue ??
+            OfflineMutationQueue(
+                firestore: firestore ?? FirebaseFirestore.instance);
 
   final FirebaseFirestore _db;
+  final OfflineMutationQueue _mutationQueue;
 
   DocumentReference<Map<String, dynamic>> _doc(String uid) =>
       _db.doc(FsPaths.user(uid));
@@ -48,7 +55,19 @@ class FirestoreUserRepository implements UserRepository {
             phone: existing.phone.isEmpty ? user.phone : existing.phone,
             email: existing.email ?? user.email,
           );
-          await reference.set(patched.toJson(), SetOptions(merge: true));
+          try {
+            await reference.set(patched.toJson(), SetOptions(merge: true));
+          } catch (error) {
+            if (!OfflineMutationQueue.isRetryableError(error)) rethrow;
+            await _mutationQueue.enqueueBatch(<QueuedFirestoreWrite>[
+              QueuedFirestoreWrite(
+                path: reference.path,
+                operation: QueuedWriteOperation.set,
+                data: patched.toJson(),
+                merge: true,
+              ),
+            ]);
+          }
           return patched;
         }
         final profile = UserProfile.initial(
@@ -57,15 +76,39 @@ class FirestoreUserRepository implements UserRepository {
           phone: user.phone,
           email: user.email,
         );
-        await reference.set(profile.toJson());
+        try {
+          await reference.set(profile.toJson());
+        } catch (error) {
+          if (!OfflineMutationQueue.isRetryableError(error)) rethrow;
+          await _mutationQueue.enqueueBatch(<QueuedFirestoreWrite>[
+            QueuedFirestoreWrite(
+              path: reference.path,
+              operation: QueuedWriteOperation.set,
+              data: profile.toJson(),
+            ),
+          ]);
+        }
         return profile;
       });
 
   @override
   Future<void> saveProfile(UserProfile profile) => guardAsync(
-        () => _doc(profile.uid).set(
-          profile.copyWith(updatedAt: DateTime.now()).toJson(),
-          SetOptions(merge: true),
-        ),
+        () async {
+          final reference = _doc(profile.uid);
+          final data = profile.copyWith(updatedAt: DateTime.now()).toJson();
+          try {
+            await reference.set(data, SetOptions(merge: true));
+          } catch (error) {
+            if (!OfflineMutationQueue.isRetryableError(error)) rethrow;
+            await _mutationQueue.enqueueBatch(<QueuedFirestoreWrite>[
+              QueuedFirestoreWrite(
+                path: reference.path,
+                operation: QueuedWriteOperation.set,
+                data: data,
+                merge: true,
+              ),
+            ]);
+          }
+        },
       );
 }

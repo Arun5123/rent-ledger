@@ -216,7 +216,7 @@ class FirestoreTransactionRepository implements TransactionRepository {
               operation: QueuedWriteOperation.set,
               data: <String, dynamic>{
                 'currentEbMeterReading': reading,
-                'updatedAt': DateTime.now().toIso8601String(),
+                'updatedAt': FieldValue.serverTimestamp(),
               },
               merge: true,
             ));

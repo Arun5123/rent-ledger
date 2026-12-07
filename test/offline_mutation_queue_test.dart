@@ -76,5 +76,23 @@ void main() {
       final restored = OfflineMutationQueue(preferences: preferences);
       expect(await restored.pendingCount, 1);
     });
+
+    test('serializes Firestore timestamps used by model payloads', () async {
+      final queue = OfflineMutationQueue(preferences: preferences);
+
+      await queue.enqueueBatch(<QueuedFirestoreWrite>[
+        QueuedFirestoreWrite(
+          path: 'users/u1/properties/p1',
+          operation: QueuedWriteOperation.set,
+          data: <String, dynamic>{
+            'createdAt': Timestamp.fromDate(DateTime.utc(2026, 12, 7)),
+          },
+        ),
+      ]);
+
+      expect(await queue.pendingCount, 1);
+      expect(preferences.getString('offline_mutation_queue'),
+          contains('timestamp'));
+    });
   });
 }

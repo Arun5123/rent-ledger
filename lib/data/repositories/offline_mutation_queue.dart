@@ -111,10 +111,16 @@ class OfflineMutationQueue {
       }.contains(error.code);
 
   static dynamic _encode(dynamic value) {
+    if (value is Timestamp) {
+      return <String, dynamic>{
+        '__offline_type': 'timestamp',
+        'value': value.toDate().toIso8601String(),
+      };
+    }
     if (value is DateTime) {
       return <String, dynamic>{
         '__offline_type': 'date',
-        'value': value.toIso8601String()
+        'value': value.toIso8601String(),
       };
     }
     if (value is FieldValue) {
@@ -131,6 +137,11 @@ class OfflineMutationQueue {
     dynamic decode(dynamic value) {
       if (value is Map) {
         final type = value['__offline_type'];
+        if (type == 'timestamp') {
+          return Timestamp.fromDate(
+            DateTime.parse(value['value'] as String),
+          );
+        }
         if (type == 'date') return DateTime.parse(value['value'] as String);
         if (type == 'server_timestamp') return FieldValue.serverTimestamp();
         return value.map((key, item) => MapEntry(key, decode(item)));

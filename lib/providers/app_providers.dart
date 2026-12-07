@@ -96,7 +96,10 @@ final authRepositoryProvider = Provider<AuthRepository>(
 );
 
 final userRepositoryProvider = Provider<UserRepository>(
-  (ref) => FirestoreUserRepository(firestore: ref.watch(firestoreProvider)),
+  (ref) => FirestoreUserRepository(
+    firestore: ref.watch(firestoreProvider),
+    mutationQueue: ref.watch(offlineMutationQueueProvider),
+  ),
 );
 
 final propertyRepositoryProvider = Provider<PropertyRepository>(
