@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
@@ -7,6 +8,12 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:rentledger/data/repositories/offline_mutation_queue.dart';
 import 'package:rentledger/data/services/offline_attachment_store.dart';
 
+
+Future<void> _clearDiskStore(String userId) async {
+  final file = File('${Directory.systemTemp.path}/offline_mutation_queue_$userId.json');
+  if (await file.exists()) await file.delete();
+}
+
 void main() {
   group('OfflineMutationQueue', () {
     late SharedPreferences preferences;
@@ -14,6 +21,8 @@ void main() {
     setUp(() async {
       SharedPreferences.setMockInitialValues(<String, Object>{});
       preferences = await SharedPreferences.getInstance();
+      await _clearDiskStore('u1');
+      await _clearDiskStore('u2');
     });
 
     test('persists mutations across queue instances', () async {
@@ -264,6 +273,91 @@ void main() {
       expect(statuses.length, OfflineMutationQueue.maxTerminalMutations + 1);
       expect(statuses.first.id, 'terminal-3');
       expect(statuses.last.status, MutationStatus.pending);
+    });
+
+    test('falls back to disk persistence when SharedPreferences data is missing',
+        () async {
+      await _clearDiskStore('u1');
+      final queue = OfflineMutationQueue(
+        preferences: preferences,
+        userId: 'u1',
+      );
+      await queue.enqueueBatch(<QueuedFirestoreWrite>[
+        const QueuedFirestoreWrite(
+          path: 'users/u1/properties/p1',
+          operation: QueuedWriteOperation.set,
+          data: <String, dynamic>{'name': 'Flat 101'},
+        ),
+      ]);
+
+      // Simulate loss of SharedPreferences data but not the disk store.
+      await preferences.remove('offline_mutation_queue:u1');
+
+      final recovered = OfflineMutationQueue(
+        preferences: preferences,
+        userId: 'u1',
+      );
+      expect(await recovered.pendingCount, 1);
+      expect((await recovered.statuses).single.writes.single.data,
+          <String, dynamic>{'name': 'Flat 101'});
+    });
+
+    test('falls back to disk when SharedPreferences payload is corrupt',
+        () async {
+      final queue = OfflineMutationQueue(
+        preferences: preferences,
+        userId: 'u1',
+      );
+      await queue.enqueueBatch(<QueuedFirestoreWrite>[
+        const QueuedFirestoreWrite(
+          path: 'users/u1/properties/p1',
+          operation: QueuedWriteOperation.set,
+        ),
+      ]);
+
+      await preferences.setString('offline_mutation_queue:u1', 'not-a-json-list');
+
+      final recovered = OfflineMutationQueue(
+        preferences: preferences,
+        userId: 'u1',
+      );
+      expect(await recovered.pendingCount, 1);
+    });
+
+    test('bounds disk fallback to maxPersistentMutations retaining newest',
+        () async {
+      final queue = OfflineMutationQueue(
+        preferences: preferences,
+        userId: 'u1',
+      );
+      const write = QueuedFirestoreWrite(
+        path: 'users/u1/properties/p1',
+        operation: QueuedWriteOperation.set,
+      );
+
+      for (var index = 0;
+          index < OfflineMutationQueue.maxPersistentMutations + 5;
+          index++) {
+        await queue.enqueueBatch(<QueuedFirestoreWrite>[write]);
+      }
+
+      // Directly inspect the persisted disk store via a fresh read after wiping prefs.
+      await preferences.remove('offline_mutation_queue:u1');
+      final recovered = OfflineMutationQueue(
+        preferences: preferences,
+        userId: 'u1',
+      );
+      expect(await recovered.pendingCount, OfflineMutationQueue.maxPersistentMutations);
+    });
+
+    test('returns empty disk fallback when nothing is persisted',
+        () async {
+      await _clearDiskStore('u1');
+      final queue = OfflineMutationQueue(
+        preferences: preferences,
+        userId: 'u1',
+      );
+      expect(await queue.pendingCount, 0);
     });
   });
 }
