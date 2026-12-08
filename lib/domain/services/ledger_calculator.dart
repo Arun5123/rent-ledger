@@ -236,12 +236,16 @@ abstract final class LedgerCalculator {
       switch (txn.type) {
         case TransactionType.RENT_PAYMENT:
           r += txn.ledgerAmount;
+          break;
         case TransactionType.MAINTENANCE_FEE:
           m += txn.ledgerAmount;
+          break;
         case TransactionType.EB_BILL:
           e += txn.ledgerAmount;
+          break;
         case TransactionType.WATER_BILL:
           w += txn.ledgerAmount;
+          break;
         default:
           if (txn.isIncome) {
             o += txn.ledgerAmount;
@@ -265,12 +269,16 @@ abstract final class LedgerCalculator {
       switch (txn.type) {
         case TransactionType.RENT_PAYMENT:
           rent += txn.ledgerAmount;
+          break;
         case TransactionType.MAINTENANCE_FEE:
           maintenance += txn.ledgerAmount;
+          break;
         case TransactionType.EB_BILL:
           eb += txn.ledgerAmount;
+          break;
         case TransactionType.WATER_BILL:
           water += txn.ledgerAmount;
+          break;
         default:
           if (txn.isIncome) {
             other += txn.ledgerAmount;
