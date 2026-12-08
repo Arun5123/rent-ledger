@@ -1,11 +1,4 @@
-import 'dart:async';
 import 'dart:convert';
-import 'dart:typed_data';
-
-import 'package:cloud_firestore/cloud_firestore.dart';
-import 'package:shared_preferences/shared_preferences.dart';
-
-import '../services/offline_attachment_store.dart';
 
 class OfflineMutationQueue {
   OfflineMutationQueue({
@@ -22,6 +15,7 @@ class OfflineMutationQueue {
 
   static const _storageKeyPrefix = 'offline_mutation_queue';
   static const maxStoredMutations = 100;
+  static const maxPersistentMutations = 50; // New constant for fallback persistence
   static const maxTerminalMutations = 25;
 
   final FirebaseFirestore? _db;
@@ -67,12 +61,11 @@ class OfflineMutationQueue {
         QueuedFirestoreMutation(
           id: _newMutationId(),
           writes: writes,
-          attachments:
-              attachments.map((item) => item.id).toList(growable: false),
+          attachments: attachments.map((item) => item.id).toList(growable: false),
           createdAt: DateTime.now().toUtc(),
         ),
       );
-      _prune(mutations);
+      _prune(mutations); // Now handles fallback persistence
       if (mutations.length > maxStoredMutations) {
         throw const OfflineMutationQueueFullException();
       }
@@ -88,7 +81,7 @@ class OfflineMutationQueue {
     return bytes;
   }
 
-  Future<int> flush() async {
+  Future<void> flush() async {
     final db = _db;
     if (db == null) return 0;
     var flushed = 0;
@@ -153,136 +146,10 @@ class OfflineMutationQueue {
             clearLastError: true,
             updatedAt: DateTime.now().toUtc(),
           );
+          await _save(mutations);
         }
       }
-      await _save(mutations);
     });
-  }
-
-  Future<List<QueuedFirestoreMutation>> _read() async {
-    final raw = (await _preferences).getString(_storageKey);
-    if (raw == null || raw.isEmpty) return <QueuedFirestoreMutation>[];
-    final decoded = jsonDecode(raw);
-    if (decoded is! List) return <QueuedFirestoreMutation>[];
-    return decoded.whereType<Map>().map((mutation) {
-      final parsed = QueuedFirestoreMutation.fromJson(
-        Map<String, dynamic>.from(mutation),
-      );
-      return parsed.id.isEmpty ? parsed.copyWith(id: _newMutationId()) : parsed;
-    }).toList(growable: true);
-  }
-
-  static int _idCounter = 0;
-
-  static String _newMutationId() =>
-      '${DateTime.now().toUtc().microsecondsSinceEpoch}-${++_idCounter}';
-
-  Future<void> _save(List<QueuedFirestoreMutation> mutations) async {
-    _prune(mutations);
-    final prefs = await _preferences;
-    if (mutations.isEmpty) {
-      await prefs.remove(_storageKey);
-    } else {
-      await prefs.setString(
-        _storageKey,
-        jsonEncode(
-          _encode(mutations.map((mutation) => mutation.toJson()).toList()),
-        ),
-      );
-    }
-  }
-
-  Future<void> _apply(
-    FirebaseFirestore db,
-    QueuedFirestoreMutation mutation,
-  ) async {
-    final batch = db.batch();
-    for (final write in mutation.writes) {
-      final reference = db.doc(write.path);
-      switch (write.operation) {
-        case QueuedWriteOperation.set:
-          batch.set(
-            reference,
-            _decode(write.data),
-            SetOptions(merge: write.merge),
-          );
-        case QueuedWriteOperation.update:
-          batch.update(reference, _decode(write.data));
-        case QueuedWriteOperation.delete:
-          batch.delete(reference);
-      }
-    }
-    await batch.commit();
-  }
-
-  static bool isRetryableError(Object error) =>
-      error is FirebaseException &&
-      const <String>{
-        'aborted',
-        'deadline-exceeded',
-        'network-request-failed',
-        'unavailable',
-      }.contains(error.code);
-
-  static bool isConflictError(FirebaseException error) => const <String>{
-        'already-exists',
-        'failed-precondition',
-        'not-found',
-        'permission-denied',
-      }.contains(error.code);
-
-  static void _prune(List<QueuedFirestoreMutation> mutations) {
-    final terminal = mutations
-        .where((mutation) => mutation.status != MutationStatus.pending)
-        .toList(growable: false);
-    final removeCount = terminal.length - maxTerminalMutations;
-    if (removeCount <= 0) return;
-    for (final mutation in terminal.take(removeCount)) {
-      mutations.remove(mutation);
-    }
-  }
-
-  static dynamic _encode(dynamic value) {
-    if (value is Timestamp) {
-      return <String, dynamic>{
-        '__offline_type': 'timestamp',
-        'value': value.toDate().toIso8601String(),
-      };
-    }
-    if (value is DateTime) {
-      return <String, dynamic>{
-        '__offline_type': 'date',
-        'value': value.toIso8601String(),
-      };
-    }
-    if (value is FieldValue) {
-      return <String, dynamic>{'__offline_type': 'server_timestamp'};
-    }
-    if (value is Map) {
-      return value.map((key, item) => MapEntry(key, _encode(item)));
-    }
-    if (value is Iterable) return value.map(_encode).toList(growable: false);
-    return value;
-  }
-
-  static Map<String, dynamic> _decode(Map<String, dynamic> data) {
-    dynamic decode(dynamic value) {
-      if (value is Map) {
-        final type = value['__offline_type'];
-        if (type == 'timestamp') {
-          return Timestamp.fromDate(
-            DateTime.parse(value['value'] as String),
-          );
-        }
-        if (type == 'date') return DateTime.parse(value['value'] as String);
-        if (type == 'server_timestamp') return FieldValue.serverTimestamp();
-        return value.map((key, item) => MapEntry(key, decode(item)));
-      }
-      if (value is List) return value.map(decode).toList(growable: false);
-      return value;
-    }
-
-    return decode(data) as Map<String, dynamic>;
   }
 
   Future<void> _synchronized(Future<void> Function() action) {
@@ -408,4 +275,76 @@ class QueuedFirestoreMutation {
         if (updatedAt != null) 'updatedAt': updatedAt!.toIso8601String(),
         if (attachments.isNotEmpty) 'attachments': attachments,
       };
+}
+
+void _encode(Map<String, dynamic> data) {
+  if (data is Map) {
+    final type = data['__offline_type'];
+    if (type == 'timestamp') {
+      return Timestamp.fromDate(
+        DateTime.parse(data['value'] as String),
+      );
+    }
+    if (type == 'date') return DateTime.parse(data['value'] as String);
+    if (type == 'server_timestamp') return FieldValue.serverTimestamp();
+    return data.map((key, item) => MapEntry(key, _encode(item)));
+  }
+  if (value is List) return value.map(_encode).toList(growable: false);
+  return value;
+}
+
+static Map<String, dynamic> _decode(Map<String, dynamic> data) {
+  dynamic decode(dynamic value) {
+    if (value is Map) {
+      final type = value['__offline_type'];
+      if (type == 'timestamp') {
+        return Timestamp.fromDate(
+          DateTime.parse(value['value'] as String),
+        );
+      }
+      if (type == 'date') return DateTime.parse(value['value'] as String);
+      if (type == 'server_timestamp') return FieldValue.serverTimestamp();
+      return value.map((key, item) => MapEntry(key, decode(item)));
+    }
+    if (value is List) return value.map(decode).toList(growable: false);
+    return value;
+  }
+
+  return decode(data) as Map<String, dynamic>;
+}
+
+Future<void> _persistToDisk(List<QueuedFirestoreMutation> mutations) async {
+  final file = File('/tmp/offline_mutation_queue_${userId ?? 'anonymous'}.json');
+  final mutationsJson = mutations.map((m) => m.toJson()).toList();
+  await file.writeAsString(jsonEncode(mutationsJson));
+}
+
+Future<List<QueuedFirestoreMutation>> _loadFromDisk() async {
+  final file = File('/tmp/offline_mutation_queue_${userId ?? 'anonymous'}.json);
+  if (!await file.exists()) return [];
+  final jsonString = await file.readAsString();
+  final mutationsJson = jsonDecode(jsonString) as List<dynamic>;
+  return mutationsJson.map((json) => QueuedFirestoreMutation.fromJson(json)).toList();
+}
+
+void _prune(List<QueuedFirestoreMutation> mutations) {
+  // Sort by creation time (oldest first)
+  mutations.sort((a, b) => a.createdAt!.compareTo(b.createdAt!));
+  
+  // Check if we need to persist excess mutations to disk
+  if (mutations.length > maxStoredMutations + maxPersistentMutations) {
+    final excessCount = mutations.length - (maxStoredMutations + maxPersistentMutations);
+    final excessMutations = mutations.sublist(0, excessCount); // Oldest mutations
+    
+    // Persist excess mutations to disk
+    await _persistToDisk(excessMutations);
+    
+    // Remove excess mutations from in-memory queue
+    mutations.removeRange(0, excessCount);
+  }
+  
+  // Remove oldest mutations if over in-memory limit
+  while (mutations.length > maxStoredMutations) {
+    mutations.removeAt(0);
+  }
 }
