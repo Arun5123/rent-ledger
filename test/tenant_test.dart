@@ -129,6 +129,49 @@ void main() {
       expect(parsed.reminderDay, 0);
     });
 
+    test('fromJson handles missing rentRevisions and ratePerUnitOverride gracefully', () {
+      // Simulate an older database record without rentRevisions and ratePerUnitOverride
+      final legacy = {
+        'tenantId': 't1',
+        'propertyId': 'p1',
+        'ownerId': 'u1',
+        'name': 'Ravi',
+        'phone': '9999999999',
+        'advanceDepositAmount': 10000,
+        'status': 'ACTIVE',
+        'createdAt': '2026-01-01T00:00:00.000',
+        // Missing: rentRevisions
+        // Missing: ratePerUnitOverride
+        // Missing: leaseStartDate
+      };
+
+      final parsed = Tenant.fromJson('t1', legacy);
+
+      expect(parsed.rentRevisions, isEmpty);
+      expect(parsed.ratePerUnitOverride, isNull);
+      expect(parsed.leaseStartDate, isNotNull); // Should fall back to createdAt
+    });
+
+    test('fromJson handles null rentRevisions and ratePerUnitOverride explicitly', () {
+      final legacy = {
+        'tenantId': 't1',
+        'propertyId': 'p1',
+        'ownerId': 'u1',
+        'name': 'Ravi',
+        'phone': '9999999999',
+        'advanceDepositAmount': 10000,
+        'status': 'ACTIVE',
+        'createdAt': '2026-01-01T00:00:00.000',
+        'rentRevisions': null,
+        'ratePerUnitOverride': null,
+      };
+
+      final parsed = Tenant.fromJson('t1', legacy);
+
+      expect(parsed.rentRevisions, isEmpty);
+      expect(parsed.ratePerUnitOverride, isNull);
+    });
+
     test('fromJson tolerates unknown enum name (read-side migration)', () {
       final legacy = {
         'tenantId': 't1',
