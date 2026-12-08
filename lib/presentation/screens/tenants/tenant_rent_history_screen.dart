@@ -32,8 +32,6 @@ class _TenantRentHistoryScreenState extends ConsumerState<TenantRentHistoryScree
   ExportFormat? _exporting;
 
   Future<void> _exportTenantStatement(ExportFormat format) async {
-    final export = format;
-    if (export == null) return;
     
     if (!mounted) return;
     setState(() => _exporting = format);

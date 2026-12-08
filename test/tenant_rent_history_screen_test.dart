@@ -5,7 +5,6 @@ import 'package:rentledger/domain/models/enums.dart';
 import 'package:rentledger/domain/models/ledger_transaction.dart';
 import 'package:rentledger/domain/models/tenant.dart';
 import 'package:rentledger/presentation/screens/tenants/tenant_rent_history_screen.dart';
-import 'package:rentledger/providers/app_providers.dart';
 import 'package:rentledger/providers/auth_providers.dart';
 import 'package:rentledger/providers/tenant_providers.dart';
 import 'package:rentledger/providers/transaction_providers.dart';
