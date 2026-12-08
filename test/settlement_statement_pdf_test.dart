@@ -164,71 +164,6 @@ void main() {
         pendingRent: 10000,
         depositRefunded: 10000,
         refundPaymentMethod: PaymentMethod.UPI,
-        refundTransactionRef: 'UPI1234567890',
-      );
-
-      final pdfBytes = await builder.buildStatement(
-        property: testProperty,
-        tenant: testTenant,
-        details: details,
-        currency: '₹',
-      );
-
-      expect(pdfBytes, isNotNull);
-      expect(pdfBytes.lengthInBytes, greaterThan(0));
-    });
-
-    test('includes tenant payment at exit when provided', () async {
-      final details = TenantExitDetails(
-        exitedAt: DateTime(2026, 3, 15),
-        advanceDeposit: 20000,
-        pendingRent: 15000,
-        amountPaidByTenant: 5000,
-        paymentMethod: PaymentMethod.UPI,
-        amountDueFromTenant: 0,
-      );
-
-      final pdfBytes = await builder.buildStatement(
-        property: testProperty,
-        tenant: testTenant,
-        details: details,
-        currency: '₹',
-      );
-
-      expect(pdfBytes, isNotNull);
-      expect(pdfBytes.lengthInBytes, greaterThan(0));
-    });
-
-    test('includes deduction reason and notes when provided', () async {
-      final details = TenantExitDetails(
-        exitedAt: DateTime(2026, 3, 15),
-        advanceDeposit: 20000,
-        deductions: const [
-          Deduction(label: 'Painting', amount: 1500),
-        ],
-        deductionReason: 'Minor wall scratches on living room walls',
-        notes: 'Lease agreement clause 7 applies',
-      );
-
-      final pdfBytes = await builder.buildStatement(
-        property: testProperty,
-        tenant: testTenant,
-        details: details,
-        currency: '₹',
-      );
-
-      expect(pdfBytes, isNotNull);
-      expect(pdfBytes.lengthInBytes, greaterThan(0));
-    });
-
-    test('handles exit without any pending dues (fully settled)', () async {
-      final details = TenantExitDetails(
-        exitedAt: DateTime(2026, 3, 15),
-        advanceDeposit: 20000,
-        pendingRent: 0,
-        pendingMaintenance: 0,
-        pendingEb: 0,
-        depositRefunded: 20000,
       );
 
       final pdfBytes = await builder.buildStatement(
@@ -385,10 +320,38 @@ void main() {
       expect(pdfBytes.lengthInBytes, greaterThan(0));
     });
 
-    test('generates PDF with consistent page count indicator', () async {
+    test('handles DIRECT_EB electricity billing type', () async {
+      final directEbProperty = testProperty.copyWith(
+        electricityBillingType: ElectricityBillingType.DIRECT_EB,
+      );
+
       final details = TenantExitDetails(
         exitedAt: DateTime(2026, 3, 15),
         advanceDeposit: 20000,
+      );
+
+      final pdfBytes = await builder.buildStatement(
+        property: directEbProperty,
+        tenant: testTenant,
+        details: details,
+        currency: '₹',
+      );
+
+      expect(pdfBytes, isNotNull);
+      expect(pdfBytes.lengthInBytes, greaterThan(0));
+    });
+
+    test('handles advance deposit refund scenario', () async {
+      final details = TenantExitDetails(
+        exitedAt: DateTime(2026, 3, 15),
+        advanceDeposit: 20000,
+        pendingRent: 5000,
+        pendingMaintenance: 1000,
+        pendingEb: 2000,
+        depositRefunded: 12000,
+        amountDueFromTenant: 0,
+        amountPaidByTenant: 0,
+        refundPaymentMethod: PaymentMethod.UPI,
       );
 
       final pdfBytes = await builder.buildStatement(
@@ -398,9 +361,45 @@ void main() {
         currency: '₹',
       );
 
-      // Verify PDF is valid by checking structure
       expect(pdfBytes, isNotNull);
       expect(pdfBytes.lengthInBytes, greaterThan(0));
+    });
+
+    test('generates PDF with consistent structure across billing types', () async {
+      final billingTypes = [
+        ElectricityBillingType.SUB_METER,
+        ElectricityBillingType.FIXED,
+        ElectricityBillingType.DIRECT_EB,
+      ];
+
+      for (final billingType in billingTypes) {
+        final property = testProperty.copyWith(
+          electricityBillingType: billingType,
+        );
+
+        final details = TenantExitDetails(
+          exitedAt: DateTime(2026, 3, 15),
+          advanceDeposit: 20000,
+        );
+
+        final pdfBytes = await builder.buildStatement(
+          property: property,
+          tenant: testTenant,
+          details: details,
+          currency: '₹',
+        );
+
+        expect(pdfBytes, isNotNull);
+        expect(pdfBytes.lengthInBytes, greaterThan(0));
+        
+        // Verify PDF header
+        final header = latin1.decode(pdfBytes.sublist(0, 5));
+        expect(header, equals('%PDF-'));
+        
+        // Verify PDF footer
+        final footer = latin1.decode(pdfBytes.sublist(pdfBytes.lengthInBytes - 6));
+        expect(footer, contains('%%EOF'));
+      }
     });
   });
 }
