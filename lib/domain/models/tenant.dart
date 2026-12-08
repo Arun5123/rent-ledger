@@ -264,6 +264,7 @@ class Tenant {
     this.advanceDepositAmount = 0,
     this.rentOverride,
     this.maintenanceOverride,
+    this.ratePerUnitOverride,
     this.rentRevisions = const <RentRevision>[],
     required this.leaseStartDate,
     this.leaseEndDate,
@@ -294,6 +295,11 @@ class Tenant {
   /// This override applies from lease start for all months.
   final double? rentOverride;
   final double? maintenanceOverride;
+  /// Optional override for the rate per unit (e.g., electricity rate).
+  /// When provided, this takes precedence over [property.ratePerUnit].
+  /// This is useful for exit settlements where the rate may have changed
+  /// or for legacy data migration.
+  final double? ratePerUnitOverride;
 
   /// Time-based rent revisions applied from specific months onwards.
   ///
@@ -402,6 +408,9 @@ class Tenant {
       maintenanceOverride: json['maintenanceOverride'] == null
           ? null
           : JsonUtils.toDouble(json['maintenanceOverride']),
+      ratePerUnitOverride: json['ratePerUnitOverride'] == null
+          ? null
+          : JsonUtils.toDouble(json['ratePerUnitOverride']),
       rentRevisions: revisions,
       leaseStartDate:
           JsonUtils.toDateTimeOr(json['leaseStartDate'], created),
@@ -430,6 +439,7 @@ class Tenant {
         'maintenanceOverride': maintenanceOverride == null
             ? null
             : JsonUtils.money(maintenanceOverride!),
+        'ratePerUnitOverride': ratePerUnitOverride == null ? null : JsonUtils.money(ratePerUnitOverride!),
         'rentRevisions': rentRevisions.map((r) => r.toJson()).toList(),
         'leaseStartDate': JsonUtils.fromDateTime(leaseStartDate),
         'leaseEndDate': JsonUtils.fromDateTime(leaseEndDate),
@@ -452,6 +462,7 @@ class Tenant {
     double? rentOverride,
     bool clearRentOverride = false,
     double? maintenanceOverride,
+    double? ratePerUnitOverride,
     bool clearMaintenanceOverride = false,
     List<RentRevision>? rentRevisions,
     DateTime? leaseStartDate,
