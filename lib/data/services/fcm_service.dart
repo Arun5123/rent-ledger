@@ -191,12 +191,54 @@ final class FcmService {
         final uid = _auth.currentUser?.uid;
         if (uid != null) {
           await _registerToken(uid);
+          await _callRemoveAllFcmTokens(uid: uid);
         }
       } else if (_notificationsEnabled && !enabled) {
-        // Permissions just revoked - unregister tokens
+        // Permissions just revoked - unregister tokens on device and server
         await unregisterToken();
+        final uid = _auth.currentUser?.uid;
+        if (uid != null) {
+          await _callRemoveAllFcmTokens(uid: uid);
+        }
       }
       _notificationsEnabled = enabled;
+    }
+  }
+
+  /// Calls the backend Cloud Function to remove all FCM tokens for a user.
+  /// This provides server-side cleanup in addition to local token removal.
+  Future<void> _callRemoveAllFcmTokens({required String uid}) async {
+    try {
+      final idToken = await _auth.currentUser?.getIdToken();
+      if (idToken == null) return;
+
+      final url = Uri.parse(
+          'https://us-central1-rentledger-prod-a1b2c.cloudfunctions.net/removeAllFcmTokens');
+
+      final response = await http.post(
+        url,
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': 'Bearer $idToken',
+        },
+        body: jsonEncode({
+          'data': {
+            'dryRun': false,
+          },
+        }),
+      );
+
+      if (response.statusCode == 200) {
+        final decoded = jsonDecode(response.body) as Map<String, dynamic>;
+        final data = (decoded['data'] as Map<String, dynamic>?) ?? decoded;
+        final removed = (data['tokensRemoved'] as num?)?.toInt() ?? 0;
+        debugPrint('Removed $removed FCM tokens via backend for user $uid');
+      } else {
+        debugPrint(
+            'removeAllFcmTokens HTTP ${response.statusCode}: ${response.body}');
+      }
+    } catch (e) {
+      debugPrint('Failed to call removeAllFcmTokens: $e');
     }
   }
 

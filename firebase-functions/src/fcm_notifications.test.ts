@@ -9,6 +9,7 @@ import {
   RENT_REMINDER_SCHEDULE,
   RENT_REMINDER_TIME_ZONE,
   SUPPORTED_RENT_REMINDER_DAYS,
+  testExports,
 } from './fcm_notifications';
 
 describe('FCM Notifications', () => {
@@ -82,7 +83,14 @@ describe('FCM Notifications', () => {
     });
   });
 
-  // Integration tests for calculatePendingDues are complex to mock properly
-  // They are tested via the ledger_rollup integration tests
+  
+  // Integration tests for removeAllFcmTokens are complex to mock properly
+  // They require Firebase Auth context and Firestore mocking
   // This test file focuses on interface validation
+  describe('removeAllFcmTokens import', () => {
+    it('exports removeAllFcmTokens function', () => {
+      expect(testExports.removeAllFcmTokens).toBeDefined();
+      expect(typeof testExports.removeAllFcmTokens).toBe('function');
+    });
+  });
 });

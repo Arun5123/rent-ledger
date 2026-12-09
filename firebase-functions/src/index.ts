@@ -13,9 +13,10 @@ import {
   fcmRentReminders,
   fcmCleanupTokens,
   sendFcmRentReminder,
+  removeAllFcmTokens,
 } from './fcm_notifications';
 
-export { fcmRentReminders, fcmCleanupTokens, sendFcmRentReminder };
+export { fcmRentReminders, fcmCleanupTokens, sendFcmRentReminder, removeAllFcmTokens };
 
 admin.initializeApp();
 const db = admin.firestore();
@@ -368,4 +369,5 @@ export const testExports = {
   fcmRentReminders,
   fcmCleanupTokens,
   sendFcmRentReminder,
+  removeAllFcmTokens,
 };

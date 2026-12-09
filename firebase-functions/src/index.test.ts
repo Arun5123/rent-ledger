@@ -289,6 +289,7 @@ describe('function exports verification', () => {
       fcmRentReminders: expect.any(Function),
       fcmCleanupTokens: expect.any(Function),
       sendFcmRentReminder: expect.any(Function),
+      removeAllFcmTokens: expect.any(Function),
     });
   });
 });
