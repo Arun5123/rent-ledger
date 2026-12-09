@@ -15,6 +15,7 @@ import '../data/repositories/transaction_repository_impl.dart';
 import '../data/repositories/offline_mutation_queue.dart';
 import '../data/repositories/user_repository_impl.dart';
 import '../data/services/export_file_saver.dart';
+import '../data/services/fcm_service.dart';
 import '../data/services/local_preferences.dart';
 import '../data/services/report_exporters.dart';
 import '../data/services/settlement_statement_pdf.dart';
@@ -140,6 +141,10 @@ final ledgerRepositoryProvider = Provider<LedgerRepository>(
   ),
 );
 
+
+/// Provider for FCM token management service.
+final fcmServiceProvider = Provider<FcmService>((ref) => FcmService());
+
 /// Receipts and photos go to Cloudinary, since Cloud Storage needs Blaze.
 final storageRepositoryProvider = Provider<StorageRepository>(
   (ref) => CloudinaryStorageRepository(),
@@ -150,6 +155,8 @@ final storageRepositoryProvider = Provider<StorageRepository>(
 final exportFileSaverProvider = Provider<ExportFileSaver>(
   (ref) => const ExportFileSaver(),
 );
+
+
 
 /// Resolves the right exporter for a requested [ExportFormat].
 final reportExporterProvider = Provider.family<ReportExporter, ExportFormat>(

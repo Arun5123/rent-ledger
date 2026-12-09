@@ -171,14 +171,25 @@ final class FcmService {
 
   /// Deletes all device tokens for the current user.
   /// Used during account deletion.
+  /// Cleans up both local Firestore tokens and server-side FCM tokens.
   Future<void> deleteAllTokens() async {
     final uid = _auth.currentUser?.uid;
     if (uid == null) return;
 
     await _deleteAllTokensForUid(uid);
+    await _callRemoveAllFcmTokens(uid: uid);
 
     _registeredTokens.remove(uid);
     if (_activeUid == uid) _activeUid = null;
+  }
+
+  /// Deletes all device tokens for a specific UID from Firestore and the FCM server.
+  /// Useful for account switching, admin-initiated cleanup, or server-side operations.
+  Future<void> deleteAllTokensForUid(String uid) async {
+    await _deleteAllTokensForUid(uid);
+    await _callRemoveAllFcmTokens(uid: uid);
+    if (_activeUid == uid) _activeUid = null;
+    _registeredTokens.remove(uid);
   }
 
   /// Re-checks notification permissions and cleans up FCM tokens if disabled.
@@ -191,7 +202,6 @@ final class FcmService {
         final uid = _auth.currentUser?.uid;
         if (uid != null) {
           await _registerToken(uid);
-          await _callRemoveAllFcmTokens(uid: uid);
         }
       } else if (_notificationsEnabled && !enabled) {
         // Permissions just revoked - unregister tokens on device and server

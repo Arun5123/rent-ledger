@@ -9,6 +9,7 @@ import '../domain/models/auth_user.dart';
 import '../domain/models/user_profile.dart';
 import 'app_providers.dart';
 
+
 enum AuthStatus { unknown, signedOut, signedIn }
 
 class AuthState {
@@ -259,13 +260,15 @@ class AuthActionController extends AsyncNotifier<void> {
         () => ref.read(authRepositoryProvider).sendPasswordReset(email),
       );
 
-  Future<bool> signOut() => _run(
-        () => ref.read(authRepositoryProvider).signOut(),
-      );
+  Future<bool> signOut() => _run(() async {
+        await ref.read(authRepositoryProvider).signOut();
+        await ref.read(fcmServiceProvider).deleteAllTokens();
+      });
 
-  Future<bool> deleteAccount() => _run(
-        () => ref.read(authRepositoryProvider).deleteAccount(),
-      );
+  Future<bool> deleteAccount() => _run(() async {
+        await ref.read(fcmServiceProvider).deleteAllTokens();
+        await ref.read(authRepositoryProvider).deleteAccount();
+      });
 
   /// Persists display-name changes to both Auth and the profile document.
   Future<bool> updateName(String name) => _run(() async {

@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:rentledger/providers/notification_providers.dart' as notification_providers;
+
 
 import '../../../core/constants/app_constants.dart';
 import '../../../core/router/app_router.dart';
@@ -307,6 +309,9 @@ class SettingsScreen extends ConsumerWidget {
           .read(userRepositoryProvider)
           .saveProfile(profile.copyWith(notificationsEnabled: value));
     }
+    // Sync FCM tokens based on new notification permission state
+    final fcmService = ref.watch(notification_providers.fcmServiceProvider);
+    await fcmService.syncNotificationPermission();
   }
 
   Future<void> _editName(
