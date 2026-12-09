@@ -44,6 +44,17 @@ flutter test                        # Run all tests
 flutter build apk --release         # Build APK
 ```
 
+### FCM (push notification) configuration
+
+FCM Cloud Functions are called by build-time URLs so the production function
+endpoint is never hard-coded in the client. Provide them via `--dart-define`:
+
+```bash
+flutter run   --dart-define=FCM_REMOVE_TOKENS_URL=https://.../removeAllFcmTokens   --dart-define=FCM_SEND_REMINDER_URL=https://.../sendFcmRentReminder
+```
+
+If these are not set, FCM calls are skipped with a debug log (no crash).
+
 ## Running Tests
 
 ```bash

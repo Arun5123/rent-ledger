@@ -8,6 +8,37 @@ import 'package:http/http.dart' as http;
 import 'package:flutter/foundation.dart'
     show kIsWeb, defaultTargetPlatform, TargetPlatform, debugPrint;
 
+
+/// Configuration for the Cloud Functions that back FCM operations.
+///
+/// The function URLs must be provided at build time via `--dart-define` so
+/// they stay environment-specific instead of being baked into the client.
+///
+/// ```sh
+/// flutter run \
+///   --dart-define=FCM_REMOVE_TOKENS_URL=... \
+///   --dart-define=FCM_SEND_REMINDER_URL=...
+/// ```
+abstract final class FcmConfig {
+  static const String _placeholder = 'YOUR_FUNCTION_URL';
+
+  static const String removeTokensUrl = String.fromEnvironment(
+    'FCM_REMOVE_TOKENS_URL',
+    defaultValue: _placeholder,
+  );
+
+  static const String sendReminderUrl = String.fromEnvironment(
+    'FCM_SEND_REMINDER_URL',
+    defaultValue: _placeholder,
+  );
+
+  static bool get isConfigured =>
+      removeTokensUrl.isNotEmpty &&
+      removeTokensUrl != _placeholder &&
+      sendReminderUrl.isNotEmpty &&
+      sendReminderUrl != _placeholder;
+}
+
 /// Service for managing FCM tokens and sending push notifications.
 ///
 /// Handles token registration, refresh, and cleanup on the Firestore
@@ -222,9 +253,13 @@ final class FcmService {
       final idToken = await _auth.currentUser?.getIdToken();
       if (idToken == null) return;
 
-      final url = Uri.parse(
-          'https://us-central1-rentledger-prod-a1b2c.cloudfunctions.net/removeAllFcmTokens');
+      if (!FcmConfig.isConfigured) {
+        debugPrint(
+            'removeAllFcmTokens not configured: set FCM_REMOVE_TOKENS_URL via --dart-define');
+        return;
+      }
 
+      final url = Uri.parse(FcmConfig.removeTokensUrl);
       final response = await http.post(
         url,
         headers: {
@@ -267,9 +302,13 @@ final class FcmService {
       final idToken = await _auth.currentUser?.getIdToken();
       if (idToken == null) return false;
 
-      final url = Uri.parse(
-          'https://us-central1-rentledger-prod-a1b2c.cloudfunctions.net/sendFcmRentReminder');
+      if (!FcmConfig.isConfigured) {
+        debugPrint(
+            'sendRentReminder not configured: set FCM_SEND_REMINDER_URL via --dart-define');
+        return false;
+      }
 
+      final url = Uri.parse(FcmConfig.sendReminderUrl);
       final response = await http.post(
         url,
         headers: {
@@ -315,9 +354,13 @@ final class FcmService {
       final idToken = await _auth.currentUser?.getIdToken();
       if (idToken == null) return 0;
 
-      final url = Uri.parse(
-          'https://us-central1-rentledger-prod-a1b2c.cloudfunctions.net/sendFcmRentReminder');
+      if (!FcmConfig.isConfigured) {
+        debugPrint(
+            'sendRentReminderToAllDevices not configured: set FCM_SEND_REMINDER_URL via --dart-define');
+        return 0;
+      }
 
+      final url = Uri.parse(FcmConfig.sendReminderUrl);
       final response = await http.post(
         url,
         headers: {
