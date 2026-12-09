@@ -181,7 +181,7 @@ The Flutter app should register FCM tokens and store them in `users/{uid}/device
 - Data payload: Contains `click_action`, `rental_period`, `tenant_count`, `total_due`
 
 ### Error Handling
-- Tokens that fail to deliver are logged and cleaned up after 30 days of non-use
+ - Tokens that fail to deliver are logged and cleaned up after 30 days of non-use. Non-use means no successful notifications have been sent for 30+ days (lastUsedAt timestamp is older than 30 days). This includes tokens with revoked permissions or those that consistently fail to deliver.
 - Functions continue processing even if individual notifications fail
 
 ## Recent Improvements
