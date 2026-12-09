@@ -56,6 +56,27 @@ final class FcmService {
     _initialized = true;
   }
 
+  /// Checks the current notification permission status.
+  /// Returns true if notifications are enabled, false otherwise.
+  Future<bool> checkNotificationPermission() async {
+    if (kIsWeb) return false;
+    
+    try {
+      final settings = await _messaging.requestPermission(
+        alert: false,
+        badge: false,
+        sound: false,
+      );
+      final enabled =
+          settings.authorizationStatus == AuthorizationStatus.authorized ||
+              settings.authorizationStatus == AuthorizationStatus.provisional;
+      return enabled;
+    } catch (e) {
+      debugPrint('Failed to check notification permission: $e');
+      return false;
+    }
+  }
+
   /// Registers the current device's FCM token with Firestore.
   Future<void> _registerToken(String? uid) async {
     final token = await _messaging.getToken();
@@ -158,6 +179,25 @@ final class FcmService {
 
     _registeredTokens.remove(uid);
     if (_activeUid == uid) _activeUid = null;
+  }
+
+  /// Re-checks notification permissions and cleans up FCM tokens if disabled.
+  /// Should be called when the app returns to foreground or on permission changes.
+  Future<void> syncNotificationPermission() async {
+    if (!kIsWeb) {
+      final enabled = await checkNotificationPermission();
+      if (!_notificationsEnabled && enabled) {
+        // Permissions just granted - register token
+        final uid = _auth.currentUser?.uid;
+        if (uid != null) {
+          await _registerToken(uid);
+        }
+      } else if (_notificationsEnabled && !enabled) {
+        // Permissions just revoked - unregister tokens
+        await unregisterToken();
+      }
+      _notificationsEnabled = enabled;
+    }
   }
 
   /// Sends an immediate rent reminder notification via Cloud Functions.
@@ -270,6 +310,15 @@ final class FcmService {
       await _upsertToken(uid, token);
       _activeUid = uid;
       _registeredTokens[uid] = token;
+      
+      // After token refresh, re-check permissions
+      final enabled = await checkNotificationPermission();
+      if (_notificationsEnabled != enabled) {
+        _notificationsEnabled = enabled;
+        if (!enabled) {
+          await unregisterToken();
+        }
+      }
     });
   }
 
