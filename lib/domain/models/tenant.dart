@@ -464,6 +464,7 @@ class Tenant {
     double? maintenanceOverride,
     double? ratePerUnitOverride,
     bool clearMaintenanceOverride = false,
+    bool clearRatePerUnitOverride = false,
     List<RentRevision>? rentRevisions,
     DateTime? leaseStartDate,
     DateTime? leaseEndDate,
@@ -491,6 +492,9 @@ class Tenant {
         maintenanceOverride: clearMaintenanceOverride
             ? null
             : (maintenanceOverride ?? this.maintenanceOverride),
+        ratePerUnitOverride: clearRatePerUnitOverride
+            ? null
+            : (ratePerUnitOverride ?? this.ratePerUnitOverride),
         rentRevisions: rentRevisions ?? this.rentRevisions,
         leaseStartDate: leaseStartDate ?? this.leaseStartDate,
         leaseEndDate: clearLeaseEndDate

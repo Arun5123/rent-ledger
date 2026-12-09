@@ -1,3 +1,4 @@
+import 'package:rentledger/domain/models/rent_revision.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:rentledger/domain/models/enums.dart';
 import 'package:rentledger/domain/models/tenant.dart';
@@ -287,6 +288,150 @@ void main() {
       final json = tenantWithReminder.toJson();
 
       expect(json['reminderDay'], 5);
+    });
+
+    test('can update ratePerUnitOverride via copyWith', () {
+      final tenantWithRate = Tenant(
+        tenantId: 't1',
+        propertyId: 'p1',
+        ownerId: 'u1',
+        name: 'Ravi',
+        phone: '9999999999',
+        leaseStartDate: DateTime(2026, 1, 1),
+        createdAt: DateTime(2026, 1, 1),
+        updatedAt: DateTime(2026, 1, 1),
+      );
+
+      final updated = tenantWithRate.copyWith(ratePerUnitOverride: 8.50);
+      expect(updated.ratePerUnitOverride, 8.50);
+      expect(updated.rentOverride, isNull);
+    });
+
+    test('can clear ratePerUnitOverride via clearRatePerUnitOverride flag', () {
+      final tenantWithRate = Tenant(
+        tenantId: 't1',
+        propertyId: 'p1',
+        ownerId: 'u1',
+        name: 'Ravi',
+        phone: '9999999999',
+        leaseStartDate: DateTime(2026, 1, 1),
+        ratePerUnitOverride: 5.0,
+        createdAt: DateTime(2026, 1, 1),
+        updatedAt: DateTime(2026, 1, 1),
+      );
+
+      final cleared = tenantWithRate.copyWith(clearRatePerUnitOverride: true);
+      expect(cleared.ratePerUnitOverride, isNull);
+    });
+
+    test('can update rentRevisions via copyWith', () {
+      final tenantWithRevisions = Tenant(
+        tenantId: 't1',
+        propertyId: 'p1',
+        ownerId: 'u1',
+        name: 'Ravi',
+        phone: '9999999999',
+        leaseStartDate: DateTime(2026, 1, 1),
+        createdAt: DateTime(2026, 1, 1),
+        updatedAt: DateTime(2026, 1, 1),
+      );
+
+      final newRevisions = [
+        RentRevision(
+          effectiveFrom: DateTime(2026, 6, 1),
+          newRent: 17000,
+          newMaintenance: 1200,
+          createdAt: DateTime(2026, 5, 1),
+        ),
+      ];
+
+      final updated = tenantWithRevisions.copyWith(rentRevisions: newRevisions);
+      expect(updated.rentRevisions.length, 1);
+      expect(updated.rentRevisions.first.newRent, 17000);
+    });
+
+    test('copyWith prefers provided value over current value', () {
+      final tenant = Tenant(
+        tenantId: 't1',
+        propertyId: 'p1',
+        ownerId: 'u1',
+        name: 'Ravi',
+        phone: '9999999999',
+        leaseStartDate: DateTime(2026, 1, 1),
+        rentOverride: 10000,
+        maintenanceOverride: 500,
+        ratePerUnitOverride: 5.0,
+        createdAt: DateTime(2026, 1, 1),
+        updatedAt: DateTime(2026, 1, 1),
+      );
+
+      final updated = tenant.copyWith(
+        rentOverride: 12000,
+        maintenanceOverride: 600,
+        ratePerUnitOverride: 6.0,
+      );
+
+      expect(updated.rentOverride, 12000);
+      expect(updated.maintenanceOverride, 600);
+      expect(updated.ratePerUnitOverride, 6.0);
+    });
+
+    test('copyWith handles rentRevisions empty list correctly', () {
+      final tenant = Tenant(
+        tenantId: 't1',
+        propertyId: 'p1',
+        ownerId: 'u1',
+        name: 'Ravi',
+        phone: '9999999999',
+        leaseStartDate: DateTime(2026, 1, 1),
+        rentRevisions: [
+          RentRevision(
+            effectiveFrom: DateTime(2026, 6, 1),
+            newRent: 17000,
+            newMaintenance: 1200,
+            createdAt: DateTime(2026, 5, 1),
+          ),
+        ],
+        createdAt: DateTime(2026, 1, 1),
+        updatedAt: DateTime(2026, 1, 1),
+      );
+
+      final cleared = tenant.copyWith(rentRevisions: []);
+      expect(cleared.rentRevisions, isEmpty);
+    });
+
+    test('fromJson parses ratePerUnitOverride as double', () {
+      final jsonWithRate = {
+        'tenantId': 't1',
+        'propertyId': 'p1',
+        'ownerId': 'u1',
+        'name': 'Ravi',
+        'phone': '9999999999',
+        'advanceDepositAmount': 10000,
+        'ratePerUnitOverride': 7.5,
+        'status': 'ACTIVE',
+        'createdAt': '2026-01-01T00:00:00.000',
+      };
+
+      final parsed = Tenant.fromJson('t1', jsonWithRate);
+      expect(parsed.ratePerUnitOverride, 7.5);
+    });
+
+    test('fromJson parses ratePerUnitOverride as integer', () {
+      final jsonWithRate = {
+        'tenantId': 't1',
+        'propertyId': 'p1',
+        'ownerId': 'u1',
+        'name': 'Ravi',
+        'phone': '9999999999',
+        'advanceDepositAmount': 10000,
+        'ratePerUnitOverride': 8,
+        'status': 'ACTIVE',
+        'createdAt': '2026-01-01T00:00:00.000',
+      };
+
+      final parsed = Tenant.fromJson('t1', jsonWithRate);
+      expect(parsed.ratePerUnitOverride, 8.0);
     });
   });
 }
