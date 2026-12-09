@@ -15,6 +15,7 @@ Property and tenant management with Firestore backend, Cloudinary storage, and F
 - **Cloudinary** for document/image storage
 - **Firebase Cloud Functions** for scheduled rollups & FCM
 - **go_router** for navigation
+- **shared_preferences** + **path_provider** for bounded offline mutation queue with durable disk fallback
 
 ## Folder Structure
 
@@ -33,6 +34,7 @@ lib/
 - **SettlementCalculator**: Exit settlement with pro-rata, EB, deductions
 - **PropertyRepository**: Firestore CRUD with offline support
 - **TransactionRepository**: Ledger transactions with billing periods
+- **OfflineMutationQueue**: bounded, durable offline-write queue with retry & pruning
 
 ## How to Run
 
@@ -61,6 +63,35 @@ verify authenticated writes in both directions through the other device's
 snapshot stream. It is intentionally run separately from `flutter test`
 because Firebase host channels are unavailable in Flutter's unit-test runner.
 
+## Offline Mutation Queue
+
+The app queues Firestore writes locally when the device is offline and flushes
+them when connectivity returns or the app resumes. This keeps the ledger
+available and writable regardless of network state.
+
+### How it works
+
+- Every Firestore write (create, update, delete) from a repository is wrapped
+  as a `QueuedFirestoreMutation` and persisted to `SharedPreferences` via
+  `OfflineMutationQueue.enqueueBatch()`.
+- A durable disk fallback (via `path_provider`) mirrors pruned mutations so
+  pending work survives `SharedPreferences` data loss.
+- `OfflineMutationQueueLifecycle` triggers a flush whenever the app resumes;
+  `offlineMutationQueueProvider` flushes whenever connectivity is restored.
+- The `OfflineMutationStatusBanner` shows failed/conflicted mutations with
+  per-mutation retry and a "Retry all" action.
+
+### Bounding & pruning
+
+- **`maxStoredMutations` (100)**: pending mutations cap. Enqueuing beyond this
+  throws `OfflineMutationQueueFullException` so callers handle backpressure
+  rather than silently dropping work.
+- **`maxTerminalMutations` (25)**: terminal (synced/failed/conflict)
+  mutations retained in prefs; oldest pruned first to stay within the bound.
+- **`maxPersistentMutations` (50)**: durable disk fallback; newest mutations
+  retained, used to recover pending mutations when SharedPreferences data is
+  missing or corrupt.
+
 ## Conventions
 
 - Read-side migration via `JsonUtils` helpers (never direct casts)
@@ -72,6 +103,8 @@ because Firebase host channels are unavailable in Flutter's unit-test runner.
 
 - Collection moves/subcollection splits require repo-layer migration
 - Derived field backfills (e.g., historic pendingDues) handled at read time
+- Offline mutation queue caps pending writes at `maxStoredMutations` (100);
+  enqueueing beyond this throws `OfflineMutationQueueFullException`
 
 ---
 
@@ -82,4 +115,5 @@ because Firebase host channels are unavailable in Flutter's unit-test runner.
 - [devops] Add Cloud Function for monthly ledger rollup (source of truth)
 - [performance] Add multi-device sync testing setup
 - [x] Document data migration handling for schema changes
+- [x] Document offline mutation queue features in README
 - [test] Add tests for ledger_rollup.ts Cloud Functions
