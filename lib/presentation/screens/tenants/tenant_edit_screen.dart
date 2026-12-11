@@ -2,11 +2,14 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
-import '../../../core/errors/app_exception.dart';
 import '../../../core/constants/app_constants.dart';
+import '../../../core/errors/app_exception.dart';
+import '../../../core/router/app_router.dart';
 import '../../../core/utils/formatters.dart';
 import '../../../core/utils/validators.dart';
+import '../../../core/widgets/breadcrumb.dart';
 import '../../../core/widgets/common_widgets.dart';
+import '../../../domain/models/property.dart';
 import '../../../domain/models/tenant.dart';
 import '../../../providers/property_providers.dart';
 import '../../../providers/tenant_providers.dart';
@@ -207,8 +210,15 @@ class _TenantEditScreenState extends ConsumerState<TenantEditScreen> {
     if (tenant == null) {
       final loading =
           ref.watch(propertyTenantsProvider(widget.propertyId)).isLoading;
+      final breadcrumbs = [
+        BreadcrumbItem(
+          label: 'Properties',
+          onTap: () => context.go(AppRoutes.properties),
+        ),
+        BreadcrumbItem(label: 'Edit tenant details', isCurrent: true),
+      ];
       return Scaffold(
-        appBar: AppBar(title: const Text('Edit tenant details')),
+        appBar: BreadcrumbsAppBar(breadcrumbs: breadcrumbs),
         body: loading
             ? const LoadingView(message: 'Loading tenant details…')
             : const ErrorView(message: 'Tenant not found'),
@@ -222,9 +232,30 @@ class _TenantEditScreenState extends ConsumerState<TenantEditScreen> {
     final theme = Theme.of(context);
     final isExited = tenant.isExited;
 
+    final breadcrumbs = [
+      BreadcrumbItem(
+        label: 'Properties',
+        onTap: () => context.go(AppRoutes.properties),
+      ),
+      if (property != null) ...[
+        BreadcrumbItem(
+          label: property.propertyName,
+          onTap: () => context.go(AppRoutes.property(property.propertyId)),
+        ),
+        BreadcrumbItem(
+          label: tenant.name,
+          onTap: () => context.go(AppRoutes.editTenant(
+              widget.propertyId, widget.tenantId)),
+        ),
+        BreadcrumbItem(label: 'Edit', isCurrent: true),
+      ] else ...[
+        BreadcrumbItem(label: tenant.name, isCurrent: true),
+      ],
+    ];
+
     return Scaffold(
-      appBar: AppBar(
-        title: const Text('Edit tenant details'),
+      appBar: BreadcrumbsAppBar(
+        breadcrumbs: breadcrumbs,
         actions: [
           TextButton(
             onPressed: _saving ? null : () => _save(tenant),

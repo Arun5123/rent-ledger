@@ -4,7 +4,9 @@ import 'package:go_router/go_router.dart';
 
 import '../../../core/constants/app_constants.dart';
 import '../../../core/errors/app_exception.dart';
+import '../../../core/router/app_router.dart';
 import '../../../core/utils/validators.dart';
+import '../../../core/widgets/breadcrumb.dart';
 import '../../../core/widgets/common_widgets.dart';
 import '../../../domain/models/enums.dart';
 import '../../../domain/models/property.dart';
@@ -214,8 +216,15 @@ class _PropertyFormScreenState extends ConsumerState<PropertyFormScreen> {
         _isEditing ? ref.watch(propertyProvider(widget.propertyId!)) : null;
 
     if (_isEditing && existing == null) {
+      final breadcrumbs = [
+        BreadcrumbItem(
+          label: 'Properties',
+          onTap: () => context.go(AppRoutes.properties),
+        ),
+        BreadcrumbItem(label: 'Edit property', isCurrent: true),
+      ];
       return Scaffold(
-        appBar: AppBar(title: const Text('Edit property')),
+        appBar: BreadcrumbsAppBar(breadcrumbs: breadcrumbs),
         body: propertiesAsync.isLoading
             ? const LoadingView()
             : const ErrorView(message: 'Property not found'),
@@ -223,7 +232,24 @@ class _PropertyFormScreenState extends ConsumerState<PropertyFormScreen> {
     }
 
     return Scaffold(
-      appBar: AppBar(title: Text(_isEditing ? 'Edit property' : 'Add property')),
+      appBar: BreadcrumbsAppBar(
+        breadcrumbs: [
+          BreadcrumbItem(
+            label: 'Properties',
+            onTap: () => context.go(AppRoutes.properties),
+          ),
+          if (_isEditing) ...[
+            BreadcrumbItem(
+              label: existing?.propertyName ?? 'Property',
+              onTap: () => context.go(AppRoutes.property(widget.propertyId!)),
+            ),
+            BreadcrumbItem(label: 'Edit', isCurrent: true),
+          ] else ...[
+            BreadcrumbItem(label: 'New Property', isCurrent: true),
+          ],
+        ],
+        title: Text(_isEditing ? 'Edit property' : 'Add property'),
+      ),
       body: Form(
         key: _formKey,
         child: ListView(

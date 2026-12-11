@@ -2,12 +2,13 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
-import '../../../core/errors/app_exception.dart';
 import '../../../core/constants/app_constants.dart';
+import '../../../core/errors/app_exception.dart';
 import '../../../core/router/app_router.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/utils/formatters.dart';
 import '../../../core/utils/validators.dart';
+import '../../../core/widgets/breadcrumb.dart';
 import '../../../core/widgets/common_widgets.dart';
 import '../../../domain/models/enums.dart';
 import '../../../domain/models/ledger_transaction.dart';
@@ -109,8 +110,37 @@ class _TenantExitWizardScreenState
     final tenant = ref
         .watch(tenantProvider((widget.propertyId, widget.tenantId)));
 
+    final breadcrumbs = [
+      BreadcrumbItem(
+        label: 'Properties',
+        onTap: () => context.go(AppRoutes.properties),
+      ),
+      if (property != null) ...[
+        BreadcrumbItem(
+          label: property.propertyName,
+          onTap: () => context.go(AppRoutes.property(property.propertyId)),
+        ),
+        BreadcrumbItem(
+          label: tenant?.name ?? 'Tenant',
+          onTap: tenant != null
+              ? () => context.go(AppRoutes.editTenant(
+                  widget.propertyId, widget.tenantId))
+              : null,
+        ),
+        BreadcrumbItem(
+          label: 'Exit (step ${_step + 1}/4)',
+          isCurrent: true,
+        ),
+      ] else ...[
+        BreadcrumbItem(label: 'Tenant exit', isCurrent: true),
+      ],
+    ];
+
     return Scaffold(
-      appBar: AppBar(title: const Text('Tenant exit')),
+      appBar: BreadcrumbsAppBar(
+        breadcrumbs: breadcrumbs,
+        title: const Text('Tenant exit'),
+      ),
       body: _resolveBody(
         property: property,
         propertiesAsync: propertiesAsync,

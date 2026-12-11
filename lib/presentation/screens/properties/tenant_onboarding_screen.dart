@@ -9,6 +9,7 @@ import '../../../core/errors/app_exception.dart';
 import '../../../core/router/app_router.dart';
 import '../../../core/utils/formatters.dart';
 import '../../../core/utils/validators.dart';
+import '../../../core/widgets/breadcrumb.dart';
 import '../../../core/widgets/common_widgets.dart';
 import '../../../domain/models/enums.dart';
 import '../../../domain/models/ledger_transaction.dart';
@@ -83,8 +84,24 @@ class _TenantOnboardingScreenState
     final activeTenant =
         ref.watch(activeTenantsForPropertyProvider(widget.propertyId));
 
+    final breadcrumbs = [
+      BreadcrumbItem(
+        label: 'Properties',
+        onTap: () => context.go(AppRoutes.properties),
+      ),
+      if (property != null) ...[
+        BreadcrumbItem(
+          label: property.propertyName,
+          onTap: () => context.go(AppRoutes.property(property.propertyId)),
+        ),
+        BreadcrumbItem(label: 'Add tenant', isCurrent: true),
+      ] else ...[
+        BreadcrumbItem(label: 'Add tenant', isCurrent: true),
+      ],
+    ];
+
     return Scaffold(
-      appBar: AppBar(title: const Text('Add tenant')),
+      appBar: BreadcrumbsAppBar(breadcrumbs: breadcrumbs),
       body: _body(propertiesAsync, property, activeTenant),
     );
   }

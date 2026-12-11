@@ -9,12 +9,13 @@ import '../../../core/router/app_router.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/utils/communication_utils.dart';
 import '../../../core/utils/formatters.dart';
+import '../../../core/widgets/breadcrumb.dart';
 import '../../../core/widgets/common_widgets.dart';
 import '../../../domain/models/enums.dart';
-import '../../../domain/services/due_calculator.dart';
 import '../../../domain/models/ledger_transaction.dart';
 import '../../../domain/models/property.dart';
 import '../../../domain/models/tenant.dart';
+import '../../../domain/services/due_calculator.dart';
 import '../../../providers/app_providers.dart';
 import '../../../providers/auth_providers.dart';
 import '../../../providers/property_providers.dart';
@@ -43,7 +44,15 @@ class _PropertyDetailScreenState extends ConsumerState<PropertyDetailScreen> {
     if (property == null) {
       final loading = ref.watch(propertiesProvider).isLoading;
       return Scaffold(
-        appBar: AppBar(),
+        appBar: BreadcrumbsAppBar(
+          breadcrumbs: [
+            BreadcrumbItem(
+              label: 'Properties',
+              onTap: () => context.go(AppRoutes.properties),
+            ),
+            BreadcrumbItem(label: 'Property', isCurrent: true),
+          ],
+        ),
         body: loading
             ? const LoadingView()
             : const ErrorView(message: 'Property not found'),
@@ -53,11 +62,19 @@ class _PropertyDetailScreenState extends ConsumerState<PropertyDetailScreen> {
     final activeTenants =
         ref.watch(activeTenantsForPropertyProvider(widget.propertyId));
 
+    final breadcrumbs = [
+      BreadcrumbItem(
+        label: 'Properties',
+        onTap: () => context.go(AppRoutes.properties),
+      ),
+      BreadcrumbItem(label: property.propertyName, isCurrent: true),
+    ];
+
     return DefaultTabController(
       length: 4,
       child: Scaffold(
-        appBar: AppBar(
-          title: Text(property.propertyName),
+        appBar: BreadcrumbsAppBar(
+          breadcrumbs: breadcrumbs,
           actions: [
             PopupMenuButton<_PropertyMenuAction>(
               onSelected: (action) => _onMenu(action, property),

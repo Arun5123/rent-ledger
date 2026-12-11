@@ -7,15 +7,17 @@ import 'package:go_router/go_router.dart';
 import '../../../core/router/app_router.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/utils/formatters.dart';
+import '../../../core/widgets/breadcrumb.dart';
 import '../../../core/widgets/common_widgets.dart';
-import '../../../domain/models/ledger_transaction.dart';
-import '../../../domain/models/tenant.dart';
 import '../../../domain/models/enums.dart';
+import '../../../domain/models/ledger_transaction.dart';
+import '../../../domain/models/property.dart';
+import '../../../domain/models/tenant.dart';
 import '../../../presentation/screens/transactions/transaction_entry_sheet.dart';
-import '../../../providers/tenant_providers.dart';
-import '../../../providers/transaction_providers.dart';
 import '../../../providers/app_providers.dart';
 import '../../../providers/property_providers.dart';
+import '../../../providers/tenant_providers.dart';
+import '../../../providers/transaction_providers.dart';
 
 /// Shows every payment, adjustment, refund and pending amount for a tenant
 /// in date order (newest first).
@@ -108,23 +110,17 @@ class _TenantRentHistoryScreenState extends ConsumerState<TenantRentHistoryScree
   Widget build(BuildContext context) {
     final allTenantsAsync = ref.watch(allTenantsProvider);
     final allTenants = allTenantsAsync.valueOrNull ?? const <Tenant>[];
-    
+
     Tenant tenant;
+    Property? property;
     try {
       tenant = allTenants.firstWhere(
         (t) => t.tenantId == widget.tenantId,
-        orElse: () => Tenant(
-          tenantId: widget.tenantId,
-          propertyId: '',
-          ownerId: '',
-          name: 'Unknown',
-          phone: '',
-          leaseStartDate: DateTime.now(),
-          status: TenantStatus.ACTIVE,
-          createdAt: DateTime.now(),
-          updatedAt: DateTime.now(),
-        ),
+        orElse: () => throw Exception('Tenant not found'),
       );
+      if (tenant.propertyId.isNotEmpty) {
+        property = ref.watch(propertyProvider(tenant.propertyId));
+      }
     } catch (_) {
       tenant = Tenant(
         tenantId: widget.tenantId,
@@ -152,8 +148,26 @@ class _TenantRentHistoryScreenState extends ConsumerState<TenantRentHistoryScree
       }
     }
 
+    final breadcrumbs = [
+      BreadcrumbItem(
+        label: 'Properties',
+        onTap: () => context.go(AppRoutes.properties),
+      ),
+      if (property != null) ...[
+        BreadcrumbItem(
+          label: property!.propertyName,
+          onTap: () => context.go(AppRoutes.property(property!.propertyId)),
+        ),
+        BreadcrumbItem(label: tenant.name, isCurrent: true),
+      ] else ...[
+        BreadcrumbItem(label: 'Properties', onTap: () => context.go(AppRoutes.properties)),
+        BreadcrumbItem(label: tenant.name, isCurrent: true),
+      ],
+    ];
+
     return Scaffold(
-      appBar: AppBar(
+      appBar: BreadcrumbsAppBar(
+        breadcrumbs: breadcrumbs,
         title: Text(tenant.name.isNotEmpty ? '${tenant.name} · History' : 'History'),
         actions: [
           if (tenant.propertyId.isNotEmpty)
