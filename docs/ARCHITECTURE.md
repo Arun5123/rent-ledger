@@ -1,5 +1,10 @@
 # Rent Ledger - Architecture Overview
 
+## Navigation
+
+The application uses `go_router` with `StatefulShellRoute.indexedStack` for main navigation tabs.
+For nested routes, breadcrumbs provide context. See `docs/BREADCRUMBS_DESIGN.md` for the breadcrumb implementation strategy and integration guide.
+
 ## Project Structure
 
 ```

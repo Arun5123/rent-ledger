@@ -120,6 +120,7 @@ flutter analyze              # Static analysis
 
 ## Documentation
 - `docs/ARCHITECTURE.md` - System architecture
+- `docs/BREADCRUMBS_DESIGN.md` - Navigation & breadcrumb design
 - `docs/DATA_MODELS.md` - All domain models reference
 - `docs/CALCULATORS.md` - Calculator algorithms & edge cases
 - `docs/PENDING_TASKS.md` - Task tracker & known issues
