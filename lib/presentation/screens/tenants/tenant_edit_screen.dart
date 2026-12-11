@@ -218,7 +218,10 @@ class _TenantEditScreenState extends ConsumerState<TenantEditScreen> {
         BreadcrumbItem(label: 'Edit tenant details', isCurrent: true),
       ];
       return Scaffold(
-        appBar: BreadcrumbsAppBar(breadcrumbs: breadcrumbs),
+        appBar: BreadcrumbsAppBar(
+          breadcrumbs: breadcrumbs,
+          onBack: () => context.go(AppRoutes.property(widget.propertyId)),
+        ),
         body: loading
             ? const LoadingView(message: 'Loading tenant details…')
             : const ErrorView(message: 'Tenant not found'),
@@ -256,6 +259,7 @@ class _TenantEditScreenState extends ConsumerState<TenantEditScreen> {
     return Scaffold(
       appBar: BreadcrumbsAppBar(
         breadcrumbs: breadcrumbs,
+        onBack: () => context.go(AppRoutes.property(widget.propertyId)),
         actions: [
           TextButton(
             onPressed: _saving ? null : () => _save(tenant),

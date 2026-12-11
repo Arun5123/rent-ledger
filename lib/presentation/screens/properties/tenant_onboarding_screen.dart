@@ -101,7 +101,10 @@ class _TenantOnboardingScreenState
     ];
 
     return Scaffold(
-      appBar: BreadcrumbsAppBar(breadcrumbs: breadcrumbs),
+      appBar: BreadcrumbsAppBar(
+        breadcrumbs: breadcrumbs,
+        onBack: () => context.go(AppRoutes.property(widget.propertyId)),
+      ),
       body: _body(propertiesAsync, property, activeTenant),
     );
   }

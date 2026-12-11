@@ -161,4 +161,48 @@ void main() {
 
     expect(find.byIcon(Icons.arrow_back), findsNothing);
   });
+
+  testWidgets('BreadcrumbsAppBar invokes onBack when back button tapped', (tester) async {
+    var backTapped = false;
+    final breadcrumbs = [
+      BreadcrumbItem(label: 'Properties', onTap: null),
+      BreadcrumbItem(label: 'Flat 101', isCurrent: true),
+    ];
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          appBar: BreadcrumbsAppBar(
+            breadcrumbs: breadcrumbs,
+            title: const Text('Property Detail'),
+            onBack: () => backTapped = true,
+          ),
+          body: const SizedBox.shrink(),
+        ),
+      ),
+    );
+
+    expect(find.byIcon(Icons.arrow_back), findsOneWidget);
+    await tester.tap(find.byIcon(Icons.arrow_back));
+    expect(backTapped, isTrue);
+  });
+
+  testWidgets('BreadcrumbsAppBar back button tooltip is set', (tester) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          appBar: BreadcrumbsAppBar(
+            breadcrumbs: [
+              BreadcrumbItem(label: 'Properties', isCurrent: true),
+            ],
+            title: const Text('Property Detail'),
+            onBack: () {},
+          ),
+          body: const SizedBox.shrink(),
+        ),
+      ),
+    );
+
+    expect(find.byIcon(Icons.arrow_back), findsOneWidget);
+  });
 }

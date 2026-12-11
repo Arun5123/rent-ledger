@@ -169,6 +169,7 @@ class _TenantRentHistoryScreenState extends ConsumerState<TenantRentHistoryScree
       appBar: BreadcrumbsAppBar(
         breadcrumbs: breadcrumbs,
         title: Text(tenant.name.isNotEmpty ? '${tenant.name} · History' : 'History'),
+        onBack: () => context.go(AppRoutes.properties),
         actions: [
           if (tenant.propertyId.isNotEmpty)
             IconButton(

@@ -52,6 +52,7 @@ class _PropertyDetailScreenState extends ConsumerState<PropertyDetailScreen> {
             ),
             BreadcrumbItem(label: 'Property', isCurrent: true),
           ],
+          onBack: () => context.go(AppRoutes.properties),
         ),
         body: loading
             ? const LoadingView()
@@ -75,6 +76,7 @@ class _PropertyDetailScreenState extends ConsumerState<PropertyDetailScreen> {
       child: Scaffold(
         appBar: BreadcrumbsAppBar(
           breadcrumbs: breadcrumbs,
+          onBack: () => context.go(AppRoutes.properties),
           actions: [
             PopupMenuButton<_PropertyMenuAction>(
               onSelected: (action) => _onMenu(action, property),

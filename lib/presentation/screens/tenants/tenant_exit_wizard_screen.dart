@@ -140,6 +140,7 @@ class _TenantExitWizardScreenState
       appBar: BreadcrumbsAppBar(
         breadcrumbs: breadcrumbs,
         title: const Text('Tenant exit'),
+        onBack: () => context.go(AppRoutes.property(widget.propertyId)),
       ),
       body: _resolveBody(
         property: property,

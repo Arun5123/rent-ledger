@@ -224,7 +224,10 @@ class _PropertyFormScreenState extends ConsumerState<PropertyFormScreen> {
         BreadcrumbItem(label: 'Edit property', isCurrent: true),
       ];
       return Scaffold(
-        appBar: BreadcrumbsAppBar(breadcrumbs: breadcrumbs),
+        appBar: BreadcrumbsAppBar(
+          breadcrumbs: breadcrumbs,
+          onBack: () => context.go(AppRoutes.properties),
+        ),
         body: propertiesAsync.isLoading
             ? const LoadingView()
             : const ErrorView(message: 'Property not found'),
@@ -249,6 +252,7 @@ class _PropertyFormScreenState extends ConsumerState<PropertyFormScreen> {
           ],
         ],
         title: Text(_isEditing ? 'Edit property' : 'Add property'),
+        onBack: () => context.go(AppRoutes.properties),
       ),
       body: Form(
         key: _formKey,
