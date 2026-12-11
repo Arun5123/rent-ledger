@@ -51,6 +51,20 @@ class BreadcrumbBar extends StatelessWidget {
 
   List<BreadcrumbItem> _collapseSegments(List<BreadcrumbItem> segments, int max) {
     if (segments.length <= max) return segments;
+
+    // When max is 1, show only the current (last) segment
+    if (max <= 1) {
+      return segments.isNotEmpty ? [segments.last] : [];
+    }
+
+    // When max is 2, show first and last segments (no ellipsis slot)
+    if (max == 2) {
+      return segments.length >= 2
+          ? [segments.first, segments.last]
+          : [segments.first];
+    }
+
+    // Normal case: first, ellipsis, and (max - 2) from the end
     final collapsed = [
       segments.first,
       BreadcrumbItem(label: '…', onTap: null),
