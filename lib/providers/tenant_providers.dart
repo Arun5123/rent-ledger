@@ -196,6 +196,31 @@ class TenantController extends AsyncNotifier<void> {
     return ok;
   }
 
+  /// Records a security deposit refund for an exited tenant.
+  Future<bool> recordSecurityDepositRefund({
+    required Tenant tenant,
+    required double refundAmount,
+    required PaymentMethod paymentMethod,
+    String? transactionRef,
+  }) async {
+    final ok = await _run(
+      () => ref.read(tenantRepositoryProvider).recordSecurityDepositRefund(
+            uid: ref.read(currentUidProvider)!,
+            tenant: tenant,
+            refundAmount: refundAmount,
+            paymentMethod: paymentMethod,
+            transactionRef: transactionRef,
+          ),
+    );
+    if (ok) {
+      ref.invalidate(propertyTenantsProvider(tenant.propertyId));
+      ref.invalidate(allTenantsProvider);
+      ref.invalidate(propertyTransactionsProvider(tenant.propertyId));
+      ref.invalidate(allTransactionsProvider);
+    }
+    return ok;
+  }
+
   Future<bool> _run(Future<void> Function() action) async {
     if (ref.read(currentUidProvider) == null) return false;
     state = const AsyncLoading();
