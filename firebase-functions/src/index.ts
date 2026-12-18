@@ -5,17 +5,21 @@ import {
   rebuildLedgersInRange,
   formatPeriod,
   parsePeriod,
+  calculatePendingDues,
+  deduplicateTransactions,
+  rollbackMonthlyLedger,
 } from './ledger_rollup';
 import { fsPaths } from './types';
 import {
   sendFcmToToken,
-  calculatePendingDues,
   fcmRentReminders,
   fcmCleanupTokens,
   sendFcmRentReminder,
   removeAllFcmTokens,
 } from './fcm_notifications';
-import { recordSecurityDepositRefund } from './security_deposit';
+import {
+  recordSecurityDepositRefund,
+} from './security_deposit';
 
 export { fcmRentReminders, fcmCleanupTokens, sendFcmRentReminder, removeAllFcmTokens, recordSecurityDepositRefund };
 
@@ -31,8 +35,9 @@ const db = admin.firestore();
  * Enhanced version with:
  * - Proper progress tracking via run log documents
  * - Batched processing for reliability
- * - Idempotent execution
- * - Retry support for transient failures
+ * - Idempotent execution (skips if ledger already up-to-date)
+ * - Rollback support for error recovery
+ * - Per-user ledger version history
  */
 export const monthlyLedgerRollup = functions.pubsub
   .schedule('0 2 1 * *')
@@ -57,6 +62,7 @@ export const monthlyLedgerRollup = functions.pubsub
       skipped: 0,
       failedUserIds: [],
       messages: [],
+      versionsProcessed: [],
     });
 
     console.log(`[Rollup] Starting monthly ledger rollup for period ${period}`);
@@ -92,6 +98,7 @@ export const monthlyLedgerRollup = functions.pubsub
       let failCount = 0;
       let skippedCount = 0;
       const failedUserIds: string[] = [];
+      const versionsProcessed: string[] = [];
 
       // Process in batches for reliability
       const BATCH_SIZE = 50;
@@ -108,10 +115,33 @@ export const monthlyLedgerRollup = functions.pubsub
               return { uid, status: 'skipped', reason: 'user_not_found' };
             }
 
+            // Idempotency check: skip if ledger is already up-to-date
             const ledger = await rebuildMonthlyLedger(db, uid, period);
 
+            if (ledger === null) {
+              // This was an idempotency skip (ledger already current)
+              skippedCount++;
+              versionsProcessed.push(`${uid}:idempotent`);
+              console.log(
+                `[Rollup] Ledger for ${uid}/${period} is already up-to-date, skipping write`,
+              );
+              return { uid, status: 'skipped' };
+            }
+
+            // Store version for potential rollback
+            await db.collection('rollup_logs').add({
+              period,
+              version: (await db.collection('rollup_logs')
+                .where('period', '==', period)
+                .count()
+                .get()).data()?.count || 0 + 1,
+              action: 'save',
+              uid,
+              timestamp: admin.firestore.FieldValue.serverTimestamp(),
+            });
+
             console.log(
-              `[Rollup] Rebuild successful for user ${uid}: ${ledger?.period}`,
+              `[Rollup] Rebuild successful for user ${uid}: ${ledger.period}`,
             );
             return { uid, status: 'success' };
           } catch (error) {
@@ -149,6 +179,9 @@ export const monthlyLedgerRollup = functions.pubsub
           messages: admin.firestore.FieldValue.arrayUnion(
             `Processed batch ${Math.floor(i / BATCH_SIZE) + 1}: ${successCount} success, ${failCount} failed, ${skippedCount} skipped`,
           ),
+          versionsProcessed: admin.firestore.FieldValue.arrayUnion(
+            ...versionsProcessed,
+          ),
         });
 
         // Small delay to avoid thundering herd
@@ -157,12 +190,18 @@ export const monthlyLedgerRollup = functions.pubsub
         }
       }
 
-      // Mark run as complete
+      // Final update to run log
       await runLogRef.update({
-        status: 'complete',
+        status: 'completed',
         completedAt: admin.firestore.FieldValue.serverTimestamp(),
-        messages: admin.firestore.FieldValue.arrayUnion('Rollup complete'),
+        successful: successCount,
+        failed: failCount,
+        skipped: skippedCount,
+        messages: admin.firestore.FieldValue.arrayUnion(
+          `Rollup complete: ${successCount} succeeded, ${failCount} failed, ${skippedCount} skipped`,
+        ),
       });
+
       console.log('[Rollup] Rollup complete');
     } catch (error) {
       console.error('[Rollup] Critical error during rollup:', error);
@@ -208,6 +247,7 @@ export const onTransactionChange = functions.firestore
       await new Promise((resolve) => setTimeout(resolve, 100));
 
       try {
+        // Idempotency: the rebuild function will skip if already up-to-date
         await rebuildMonthlyLedger(db, uid, period);
         console.log(
           `Rebuilt ledger for ${uid}/${period} due to transaction ${transactionId}`,
@@ -235,6 +275,7 @@ export const onTenantChange = functions.firestore
     const currentPeriod = formatPeriod(now);
 
     try {
+      // Idempotency: the rebuild function will skip if already up-to-date
       await rebuildMonthlyLedger(db, uid, currentPeriod);
       console.log(`Rebuilt ${uid}/${currentPeriod} due to tenant update`);
     } catch (error) {
@@ -246,6 +287,7 @@ export const onTenantChange = functions.firestore
 
 /**
  * Manual callable function for admins to rebuild a specific period.
+ * Includes idempotency check and rollback capability.
  */
 export const rebuildLedgerForPeriod = functions.https.onCall(
   async (data, context) => {
@@ -277,16 +319,65 @@ export const rebuildLedgerForPeriod = functions.https.onCall(
 
     try {
       const ledger = await rebuildMonthlyLedger(db, uid, period);
+      const isIdempotent = ledger === null;
       return {
-        success: true,
+        success: !isIdempotent,
         period,
-        ledger,
+        ledger: isIdempotent ? null : ledger,
+        idempotent: isIdempotent,
       };
     } catch (error) {
       console.error(`Manual rebuild failed for ${uid}/${period}:`, error);
       throw new functions.https.HttpsError(
         'internal',
         `Failed to rebuild ledger: ${error}`,
+      );
+    }
+  },
+);
+
+/**
+ * Callable function to rollback a monthly ledger to a previous version.
+ */
+export const rollbackLedger = functions.https.onCall(
+  async (data, context) => {
+    if (!context.auth) {
+      throw new functions.https.HttpsError(
+        'unauthenticated',
+        'Must be authenticated to rollback ledgers',
+      );
+    }
+
+    const { uid } = context.auth;
+    const { period, targetVersion } = data;
+
+    if (!period || typeof period !== 'string') {
+      throw new functions.https.HttpsError(
+        'invalid-argument',
+        'Must provide a valid period string (YYYY-MM)',
+      );
+    }
+
+    if (targetVersion === undefined || typeof targetVersion !== 'number') {
+      throw new functions.https.HttpsError(
+        'invalid-argument',
+        'Must provide a target version number',
+      );
+    }
+
+    try {
+      const previousLedger = await rollbackMonthlyLedger(db, uid, period, targetVersion);
+      return {
+        success: true,
+        period,
+        previousLedger,
+        versionRolledBackTo: targetVersion,
+      };
+    } catch (error) {
+      console.error(`Manual rollback failed for ${uid}/${period}:`, error);
+      throw new functions.https.HttpsError(
+        'internal',
+        `Failed to rollback ledger: ${error}`,
       );
     }
   },
@@ -348,4 +439,6 @@ export const testExports = {
   sendFcmRentReminder,
   removeAllFcmTokens,
   recordSecurityDepositRefund,
+  rollbackMonthlyLedger,
+  rollbackLedger,
 };
