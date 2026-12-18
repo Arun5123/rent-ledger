@@ -24,11 +24,12 @@ import '../data/services/tenant_statement_csv.dart';
 import '../domain/models/enums.dart';
 import '../domain/repositories/repositories.dart';
 
-/// Injected in `main()` after `SharedPreferences` has been loaded.
+/// App-wide device preferences, loaded in `main()` before the UI starts.
+///
+/// Tests and harnesses that render a consumer without the `main()` override
+/// get in-memory defaults instead of hitting an unrecoverable throw.
 final localPreferencesProvider = Provider<LocalPreferences>(
-  (ref) => throw UnimplementedError(
-    'localPreferencesProvider must be overridden in main()',
-  ),
+  (ref) => LocalPreferences(null),
 );
 
 /// Emits `true` while the device has any usable network transport.
