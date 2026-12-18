@@ -15,8 +15,9 @@ import {
   sendFcmRentReminder,
   removeAllFcmTokens,
 } from './fcm_notifications';
+import { recordSecurityDepositRefund } from './security_deposit';
 
-export { fcmRentReminders, fcmCleanupTokens, sendFcmRentReminder, removeAllFcmTokens };
+export { fcmRentReminders, fcmCleanupTokens, sendFcmRentReminder, removeAllFcmTokens, recordSecurityDepositRefund };
 
 admin.initializeApp();
 const db = admin.firestore();
@@ -160,84 +161,60 @@ export const monthlyLedgerRollup = functions.pubsub
       await runLogRef.update({
         status: 'complete',
         completedAt: admin.firestore.FieldValue.serverTimestamp(),
-        successful: successCount,
-        failed: failCount,
-        skipped: skippedCount,
-        failedUserIds,
+        messages: admin.firestore.FieldValue.arrayUnion('Rollup complete'),
       });
-
-      console.log(
-        `[Rollup] Completed: ${successCount} success, ${failCount} failed, ${skippedCount} skipped`,
-      );
-
-      return {
-        period,
-        successful: successCount,
-        failed: failCount,
-        skipped: skippedCount,
-      };
+      console.log('[Rollup] Rollup complete');
     } catch (error) {
-      console.error('[Rollup] Fatal error:', error);
+      console.error('[Rollup] Critical error during rollup:', error);
       await runLogRef.update({
-        status: 'error',
-        errorMessage: String(error),
-        completedAt: admin.firestore.FieldValue.serverTimestamp(),
+        status: 'failed',
+        messages: admin.firestore.FieldValue.arrayUnion(`Critical error: ${error}`),
       });
-      throw error;
     }
+
+    return null;
   });
 
 /**
- * Trigger: rebuild ledger when a transaction is created/updated/deleted.
+ * Trigger: rebuild ledger when a transaction is added/updated.
+ * This can affect the monthly ledger balance.
  */
 export const onTransactionChange = functions.firestore
   .document('users/{uid}/properties/{propertyId}/transactions/{transactionId}')
   .onWrite(async (change, context) => {
-    const { uid, propertyId, transactionId } = context.params;
-
-    const before = change.before.data();
-    const after = change.after.data();
-
-    // Determine if this transaction affects which periods
+    const { uid } = context.params;
     const periodsToRebuild = new Set<string>();
 
-    if (before?.billingPeriod) {
-      periodsToRebuild.add(before.billingPeriod);
+    // Identify affected billing periods
+    const beforeData = change.before.data();
+    const afterData = change.after.data();
+
+    if (beforeData?.billingPeriod) {
+      periodsToRebuild.add(beforeData.billingPeriod);
     }
-    if (after?.billingPeriod) {
-      periodsToRebuild.add(after.billingPeriod);
+    if (afterData?.billingPeriod) {
+      periodsToRebuild.add(afterData.billingPeriod);
     }
 
     if (periodsToRebuild.size === 0) {
+      console.log('No billing period changes for transaction');
       return null;
     }
 
-    // Get the ownerId from the transaction
-    let ownerId: string = uid;
-    if (after?.ownerId) {
-      ownerId = after.ownerId;
-    } else if (before?.ownerId) {
-      ownerId = before.ownerId;
-    } else {
-      const propertySnap = await db
-        .doc(fsPaths.property(uid, propertyId))
-        .get();
-      if (!propertySnap.exists) return null;
-      ownerId = propertySnap.data()?.ownerId || uid;
-    }
+    const { transactionId } = context.params;
 
     // Queue rebuilds for each affected period
     for (const period of Array.from(periodsToRebuild)) {
       await new Promise((resolve) => setTimeout(resolve, 100));
 
       try {
-        await rebuildMonthlyLedger(db, ownerId, period);
+        await rebuildMonthlyLedger(db, uid, period);
         console.log(
-          `Rebuilt ledger for ${ownerId}/${period} due to transaction ${transactionId}`,
+          `Rebuilt ledger for ${uid}/${period} due to transaction ${transactionId}`,
         );
       } catch (error) {
         console.error(
-          `Failed to rebuild ledger for ${ownerId}/${period}:`,
+          `Failed to rebuild ledger for ${uid}/${period}:`,
           error,
         );
       }
@@ -370,4 +347,5 @@ export const testExports = {
   fcmCleanupTokens,
   sendFcmRentReminder,
   removeAllFcmTokens,
+  recordSecurityDepositRefund,
 };

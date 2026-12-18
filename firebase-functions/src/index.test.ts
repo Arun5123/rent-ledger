@@ -293,3 +293,10 @@ describe('function exports verification', () => {
     });
   });
 });
+
+describe('recordSecurityDepositRefund callable - exports verification', () => {
+  it('exports recordSecurityDepositRefund for testing', () => {
+    expect(testExports.recordSecurityDepositRefund).toBeDefined();
+    expect(typeof testExports.recordSecurityDepositRefund).toBe('function');
+  });
+});
