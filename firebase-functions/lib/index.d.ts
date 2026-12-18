@@ -1,7 +1,7 @@
 import * as functions from 'firebase-functions';
 import { rebuildMonthlyLedger, rebuildLedgersInRange, formatPeriod } from './ledger_rollup';
-import { sendFcmToToken, calculatePendingDues, fcmRentReminders, fcmCleanupTokens, sendFcmRentReminder } from './fcm_notifications';
-export { fcmRentReminders, fcmCleanupTokens, sendFcmRentReminder };
+import { sendFcmToToken, calculatePendingDues, fcmRentReminders, fcmCleanupTokens, sendFcmRentReminder, removeAllFcmTokens } from './fcm_notifications';
+export { fcmRentReminders, fcmCleanupTokens, sendFcmRentReminder, removeAllFcmTokens };
 /**
  * Scheduled function to run on the 1st of every month at 02:00 UTC
  * to rebuild the previous month's ledger.
@@ -41,4 +41,5 @@ export declare const testExports: {
     fcmRentReminders: functions.CloudFunction<unknown>;
     fcmCleanupTokens: functions.CloudFunction<unknown>;
     sendFcmRentReminder: functions.HttpsFunction & functions.Runnable<any>;
+    removeAllFcmTokens: functions.HttpsFunction & functions.Runnable<any>;
 };

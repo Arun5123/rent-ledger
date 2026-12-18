@@ -33,7 +33,7 @@ var __importStar = (this && this.__importStar) || (function () {
     };
 })();
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.testExports = exports.sendFcmRentReminder = exports.fcmCleanupTokens = exports.fcmRentReminders = exports.RENT_REMINDER_TIME_ZONE = exports.RENT_REMINDER_SCHEDULE = exports.SUPPORTED_RENT_REMINDER_DAYS = void 0;
+exports.testExports = exports.removeAllFcmTokens = exports.sendFcmRentReminder = exports.fcmCleanupTokens = exports.fcmRentReminders = exports.RENT_REMINDER_TIME_ZONE = exports.RENT_REMINDER_SCHEDULE = exports.SUPPORTED_RENT_REMINDER_DAYS = void 0;
 exports.isSupportedRentReminderDay = isSupportedRentReminderDay;
 exports.getRentReminderDate = getRentReminderDate;
 exports.buildRentReminderMessage = buildRentReminderMessage;
@@ -421,11 +421,50 @@ exports.sendFcmRentReminder = functions.https.onCall(async (data, context) => {
         throw new functions.https.HttpsError('internal', `Failed to send notification: ${error instanceof Error ? error.message : String(error)}`);
     }
 });
+/**
+ * Removes all device tokens for a specific user.
+ * Callable function that can be invoked when user disables notifications
+ * or during account deletion.
+ */
+exports.removeAllFcmTokens = functions.https.onCall(async (data, context) => {
+    if (!context.auth) {
+        throw new functions.https.HttpsError('unauthenticated', 'Must be authenticated to remove FCM tokens');
+    }
+    const { uid } = context.auth;
+    const { dryRun = false } = data;
+    try {
+        const db = admin.firestore();
+        const devicesSnap = await db.collection(`users/${uid}/devices`).get();
+        const tokenCount = devicesSnap.size;
+        let deletedCount = 0;
+        if (!dryRun) {
+            const batch = db.batch();
+            devicesSnap.docs.forEach((doc) => {
+                batch.delete(doc.ref);
+            });
+            if (devicesSnap.docs.length > 0) {
+                await batch.commit();
+            }
+            deletedCount = tokenCount;
+        }
+        console.log(`Removed ${deletedCount} FCM tokens for user ${uid}`);
+        return {
+            success: true,
+            tokensRemoved: deletedCount,
+            previousTokenCount: tokenCount,
+        };
+    }
+    catch (error) {
+        console.error(`Failed to remove FCM tokens for user ${uid}:`, error);
+        throw new functions.https.HttpsError('internal', `Failed to remove FCM tokens: ${error instanceof Error ? error.message : String(error)}`);
+    }
+});
 // Re-export for testing
 exports.testExports = {
     sendFcmToToken,
     sendFcmBatch,
     calculatePendingDues,
     buildRentReminderMessage,
+    removeAllFcmTokens: exports.removeAllFcmTokens,
 };
 //# sourceMappingURL=fcm_notifications.js.map

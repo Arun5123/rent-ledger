@@ -33,7 +33,7 @@ var __importStar = (this && this.__importStar) || (function () {
     };
 })();
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.testExports = exports.rebuildLedgersBatch = exports.rebuildLedgerForPeriod = exports.onTenantChange = exports.onTransactionChange = exports.monthlyLedgerRollup = exports.sendFcmRentReminder = exports.fcmCleanupTokens = exports.fcmRentReminders = void 0;
+exports.testExports = exports.rebuildLedgersBatch = exports.rebuildLedgerForPeriod = exports.onTenantChange = exports.onTransactionChange = exports.monthlyLedgerRollup = exports.removeAllFcmTokens = exports.sendFcmRentReminder = exports.fcmCleanupTokens = exports.fcmRentReminders = void 0;
 const functions = __importStar(require("firebase-functions"));
 const admin = __importStar(require("firebase-admin"));
 const ledger_rollup_1 = require("./ledger_rollup");
@@ -42,6 +42,7 @@ const fcm_notifications_1 = require("./fcm_notifications");
 Object.defineProperty(exports, "fcmRentReminders", { enumerable: true, get: function () { return fcm_notifications_1.fcmRentReminders; } });
 Object.defineProperty(exports, "fcmCleanupTokens", { enumerable: true, get: function () { return fcm_notifications_1.fcmCleanupTokens; } });
 Object.defineProperty(exports, "sendFcmRentReminder", { enumerable: true, get: function () { return fcm_notifications_1.sendFcmRentReminder; } });
+Object.defineProperty(exports, "removeAllFcmTokens", { enumerable: true, get: function () { return fcm_notifications_1.removeAllFcmTokens; } });
 admin.initializeApp();
 const db = admin.firestore();
 /**
@@ -318,5 +319,6 @@ exports.testExports = {
     fcmRentReminders: fcm_notifications_1.fcmRentReminders,
     fcmCleanupTokens: fcm_notifications_1.fcmCleanupTokens,
     sendFcmRentReminder: fcm_notifications_1.sendFcmRentReminder,
+    removeAllFcmTokens: fcm_notifications_1.removeAllFcmTokens,
 };
 //# sourceMappingURL=index.js.map

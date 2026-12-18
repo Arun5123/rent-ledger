@@ -56,8 +56,14 @@ describe('FCM Notifications', () => {
             expect(result).toEqual({ day: 1, period: '2026-02' });
         });
     });
-    // Integration tests for calculatePendingDues are complex to mock properly
-    // They are tested via the ledger_rollup integration tests
+    // Integration tests for removeAllFcmTokens are complex to mock properly
+    // They require Firebase Auth context and Firestore mocking
     // This test file focuses on interface validation
+    describe('removeAllFcmTokens import', () => {
+        it('exports removeAllFcmTokens function', () => {
+            expect(fcm_notifications_1.testExports.removeAllFcmTokens).toBeDefined();
+            expect(typeof fcm_notifications_1.testExports.removeAllFcmTokens).toBe('function');
+        });
+    });
 });
 //# sourceMappingURL=fcm_notifications.test.js.map

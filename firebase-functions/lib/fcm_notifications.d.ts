@@ -92,9 +92,16 @@ export declare const fcmCleanupTokens: functions.CloudFunction<unknown>;
  * Callable function to send an immediate FCM rent reminder notification.
  */
 export declare const sendFcmRentReminder: functions.HttpsFunction & functions.Runnable<any>;
+/**
+ * Removes all device tokens for a specific user.
+ * Callable function that can be invoked when user disables notifications
+ * or during account deletion.
+ */
+export declare const removeAllFcmTokens: functions.HttpsFunction & functions.Runnable<any>;
 export declare const testExports: {
     sendFcmToToken: typeof sendFcmToToken;
     sendFcmBatch: typeof sendFcmBatch;
     calculatePendingDues: typeof calculatePendingDues;
     buildRentReminderMessage: typeof buildRentReminderMessage;
+    removeAllFcmTokens: functions.HttpsFunction & functions.Runnable<any>;
 };
