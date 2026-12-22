@@ -476,50 +476,75 @@ class FirestoreTenantRepository implements TenantRepository {
         .collection('transactions')
         .doc();
 
-    await _db.runTransaction((transaction) async {
-      final tenantSnapshot = await transaction.get(tenantRef);
-      if (!tenantSnapshot.exists) {
-        throw const AppException('That tenant record no longer exists.');
-      }
-      final storedTenant = Tenant.fromJson(
-        tenant.tenantId,
-        tenantSnapshot.data()!,
-      );
-      final exit = storedTenant.exitDetails;
-      if (exit == null || !storedTenant.isExited) {
-        throw const AppException('Tenant has no exit settlement records.');
-      }
-      final totalRefunded = exit.depositRefunded + refundAmount;
-      final updatedExit = exit.copyWith(
-        depositRefunded: totalRefunded,
-        refundPaymentMethod: paymentMethod,
-        refundTransactionRef: transactionRef,
-      );
-      final now = DateTime.now();
-      final refund = LedgerTransaction(
-        transactionId: refundTxnRef.id,
-        propertyId: tenant.propertyId,
-        ownerId: uid,
-        tenantId: tenant.tenantId,
-        tenantName: storedTenant.name,
-        type: TransactionType.ADVANCE_REFUND,
-        category: TransactionCategory.EXPENSE,
-        amount: refundAmount,
-        paymentMethod: paymentMethod,
-        billingPeriod: _periodKey(now),
-        notes: transactionRef != null && transactionRef.isNotEmpty
-            ? 'Security deposit refund (Ref: $transactionRef)'
-            : 'Security deposit refund',
-        recordedAt: now,
-        createdBy: uid,
-        createdAt: now,
-      );
-      transaction.update(tenantRef, <String, dynamic>{
-        'exitDetails': updatedExit.toJson(),
-        'updatedAt': FieldValue.serverTimestamp(),
+    final now = DateTime.now();
+    final refund = LedgerTransaction(
+      transactionId: refundTxnRef.id,
+      propertyId: tenant.propertyId,
+      ownerId: uid,
+      tenantId: tenant.tenantId,
+      tenantName: tenant.name,
+      type: TransactionType.ADVANCE_REFUND,
+      category: TransactionCategory.EXPENSE,
+      amount: refundAmount,
+      paymentMethod: paymentMethod,
+      billingPeriod: _periodKey(now),
+      notes: transactionRef != null && transactionRef.isNotEmpty
+          ? 'Security deposit refund (Ref: $transactionRef)'
+          : 'Security deposit refund',
+      recordedAt: now,
+      createdBy: uid,
+      createdAt: now,
+    );
+
+    try {
+      await _db.runTransaction((transaction) async {
+        final tenantSnapshot = await transaction.get(tenantRef);
+        if (!tenantSnapshot.exists) {
+          throw const AppException('That tenant record no longer exists.');
+        }
+        final storedTenant = Tenant.fromJson(
+          tenant.tenantId,
+          tenantSnapshot.data()!,
+        );
+        final exit = storedTenant.exitDetails;
+        if (exit == null || !storedTenant.isExited) {
+          throw const AppException('Tenant has no exit settlement records.');
+        }
+        final totalRefunded = exit.depositRefunded + refundAmount;
+        final updatedExit = exit.copyWith(
+          depositRefunded: totalRefunded,
+          refundPaymentMethod: paymentMethod,
+          refundTransactionRef: transactionRef,
+        );
+
+        transaction.update(tenantRef, <String, dynamic>{
+          'exitDetails': updatedExit.toJson(),
+          'updatedAt': FieldValue.serverTimestamp(),
+        });
+        transaction.set(refundTxnRef, refund.toJson());
       });
-      transaction.set(refundTxnRef, refund.toJson());
-    });
+    } catch (error) {
+      if (!OfflineMutationQueue.isRetryableError(error)) rethrow;
+      await _mutationQueue.enqueueBatch(<QueuedFirestoreWrite>[
+        QueuedFirestoreWrite(
+          path: tenantRef.path,
+          operation: QueuedWriteOperation.update,
+          data: <String, dynamic>{
+            'exitDetails': {
+              'depositRefunded': tenant.exitDetails!.depositRefunded + refundAmount,
+              'refundPaymentMethod': paymentMethod.name,
+              'refundTransactionRef': transactionRef,
+            },
+            'updatedAt': FieldValue.serverTimestamp(),
+          },
+        ),
+        QueuedFirestoreWrite(
+          path: refundTxnRef.path,
+          operation: QueuedWriteOperation.set,
+          data: refund.toJson(),
+        ),
+      ]);
+    }
   });
 
   static String _periodKey(DateTime value) =>

@@ -196,13 +196,6 @@ class FirestoreTenantRepository implements TenantRepository {
           if (!propertySnapshot.exists) {
             throw const AppException('That property no longer exists.');
           }
-          final property =
-              Property.fromJson(tenant.propertyId, propertySnapshot.data()!);
-          if (property.activeTenantId != null) {
-            throw const AppException(
-              'This property is already occupied. Exit the current tenant first.',
-            );
-          }
 
           final payload = tenant.toJson()
             ..['tenantId'] = tenantRef.id
@@ -211,8 +204,6 @@ class FirestoreTenantRepository implements TenantRepository {
           transaction.set(tenantRef, payload);
           transaction.update(propertyRef, <String, dynamic>{
             'currentStatus': PropertyStatus.OCCUPIED.name,
-            'activeTenantId': tenantRef.id,
-            'activeTenantName': tenant.name,
             'updatedAt': FieldValue.serverTimestamp(),
           });
 
@@ -239,7 +230,6 @@ class FirestoreTenantRepository implements TenantRepository {
           final tenantData =
               tenant.copyWith(updatedAt: DateTime.now()).toJson();
           final propertyData = <String, dynamic>{
-            'activeTenantName': tenant.name,
             'updatedAt': FieldValue.serverTimestamp(),
           };
           try {
@@ -253,11 +243,7 @@ class FirestoreTenantRepository implements TenantRepository {
               );
 
               if (propertySnapshot.exists) {
-                final activeTenantId =
-                    propertySnapshot.data()?['activeTenantId'];
-                if (activeTenantId == tenant.tenantId) {
-                  transaction.update(propertyRef, propertyData);
-                }
+                transaction.update(propertyRef, propertyData);
               }
             });
           } catch (error) {
@@ -322,10 +308,15 @@ class FirestoreTenantRepository implements TenantRepository {
             'updatedAt': FieldValue.serverTimestamp(),
           });
 
+          // Only mark the property VACANT when no active tenants remain.
+          final remainingActive = await _collection(uid, property.propertyId)
+              .where('status', isEqualTo: TenantStatus.ACTIVE.name)
+              .where('tenantId', isNotEqualTo: tenant.tenantId)
+              .get();
           final propertyPatch = <String, dynamic>{
-            'currentStatus': PropertyStatus.VACANT.name,
-            'activeTenantId': null,
-            'activeTenantName': null,
+            'currentStatus': remainingActive.docs.isEmpty
+                ? PropertyStatus.VACANT.name
+                : PropertyStatus.OCCUPIED.name,
             'updatedAt': FieldValue.serverTimestamp(),
           };
           if (details.finalMeterReading > 0 &&
@@ -459,6 +450,77 @@ class FirestoreTenantRepository implements TenantRepository {
           transaction.set(paymentRef, payment.toJson());
         });
       });
+
+  @override
+  Future<void> recordSecurityDepositRefund({
+    required String uid,
+    required Tenant tenant,
+    required double refundAmount,
+    required PaymentMethod paymentMethod,
+    String? transactionRef,
+  }) =>
+      guardAsync(() async {
+    final tenantRef = _db
+        .collection('users')
+        .doc(uid)
+        .collection('properties')
+        .doc(tenant.propertyId)
+        .collection('tenants')
+        .doc(tenant.tenantId);
+
+    final refundTxnRef = _db
+        .collection('users')
+        .doc(uid)
+        .collection('properties')
+        .doc(tenant.propertyId)
+        .collection('transactions')
+        .doc();
+
+    await _db.runTransaction((transaction) async {
+      final tenantSnapshot = await transaction.get(tenantRef);
+      if (!tenantSnapshot.exists) {
+        throw const AppException('That tenant record no longer exists.');
+      }
+      final storedTenant = Tenant.fromJson(
+        tenant.tenantId,
+        tenantSnapshot.data()!,
+      );
+      final exit = storedTenant.exitDetails;
+      if (exit == null || !storedTenant.isExited) {
+        throw const AppException('Tenant has no exit settlement records.');
+      }
+      final totalRefunded = exit.depositRefunded + refundAmount;
+      final updatedExit = exit.copyWith(
+        depositRefunded: totalRefunded,
+        refundPaymentMethod: paymentMethod,
+        refundTransactionRef: transactionRef,
+      );
+      final now = DateTime.now();
+      final refund = LedgerTransaction(
+        transactionId: refundTxnRef.id,
+        propertyId: tenant.propertyId,
+        ownerId: uid,
+        tenantId: tenant.tenantId,
+        tenantName: storedTenant.name,
+        type: TransactionType.ADVANCE_REFUND,
+        category: TransactionCategory.EXPENSE,
+        amount: refundAmount,
+        paymentMethod: paymentMethod,
+        billingPeriod: _periodKey(now),
+        notes: transactionRef != null && transactionRef.isNotEmpty
+            ? 'Security deposit refund (Ref: $transactionRef)'
+            : 'Security deposit refund',
+        recordedAt: now,
+        createdBy: uid,
+        createdAt: now,
+      );
+      transaction.update(tenantRef, <String, dynamic>{
+        'exitDetails': updatedExit.toJson(),
+        'updatedAt': FieldValue.serverTimestamp(),
+      });
+      transaction.set(refundTxnRef, refund.toJson());
+    });
+  });
 
   static String _periodKey(DateTime value) =>
       '${value.year.toString().padLeft(4, '0')}-'
