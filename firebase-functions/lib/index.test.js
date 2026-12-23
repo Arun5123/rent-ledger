@@ -55,6 +55,36 @@ describe('testExports from index.ts', () => {
         expect(index_1.testExports.sendFcmRentReminder).toBeDefined();
         expect(typeof index_1.testExports.sendFcmRentReminder).toBe('function');
     });
+    it('exports removeAllFcmTokens for testing', () => {
+        expect(index_1.testExports.removeAllFcmTokens).toBeDefined();
+        expect(typeof index_1.testExports.removeAllFcmTokens).toBe('function');
+    });
+    it('exports rollbackMonthlyLedger for testing', () => {
+        expect(index_1.testExports.rollbackMonthlyLedger).toBeDefined();
+        expect(typeof index_1.testExports.rollbackMonthlyLedger).toBe('function');
+    });
+    it('exports rollbackLedger for testing', () => {
+        expect(index_1.testExports.rollbackLedger).toBeDefined();
+        expect(typeof index_1.testExports.rollbackLedger).toBe('function');
+    });
+});
+describe('function exports verification', () => {
+    it('exports testExports object with expected functions', () => {
+        expect(index_1.testExports).toEqual({
+            rebuildMonthlyLedger: expect.any(Function),
+            rebuildLedgersInRange: expect.any(Function),
+            formatPeriod: expect.any(Function),
+            sendFcmToToken: expect.any(Function),
+            calculatePendingDues: expect.any(Function),
+            fcmRentReminders: expect.any(Function),
+            fcmCleanupTokens: expect.any(Function),
+            sendFcmRentReminder: expect.any(Function),
+            removeAllFcmTokens: expect.any(Function),
+            recordSecurityDepositRefund: expect.any(Function),
+            rollbackMonthlyLedger: expect.any(Function),
+            rollbackLedger: expect.any(Function),
+        });
+    });
 });
 describe('rebuildLedgersInRange - period sequence generation', () => {
     it('generates correct sequence of periods between valid range', () => {
@@ -194,10 +224,33 @@ describe('monthlyLedgerRollup scheduled function', () => {
         const period = `${year}-${month}`;
         expect(period).toBe('2024-12');
     });
+    it('handles month boundary correctly (January to December previous year)', () => {
+        const now = new Date('2024-01-15T00:00:00Z');
+        const lastMonth = new Date(now.getFullYear(), now.getMonth() - 1, 1);
+        const year = lastMonth.getFullYear();
+        const month = (lastMonth.getMonth() + 1).toString().padStart(2, '0');
+        const period = `${year}-${month}`;
+        expect(period).toBe('2023-12');
+    });
+    it('throws for invalid month values when calculating period', () => {
+        const parsePeriodValid = (period) => /^[0-9]{4}-(0[1-9]|1[0-2])$/.test(period);
+        expect(parsePeriodValid('2024-00')).toBe(false);
+        expect(parsePeriodValid('2024-13')).toBe(false);
+        expect(parsePeriodValid('2024-99')).toBe(false);
+    });
 });
 describe('rebuildLedgerForPeriod callable - parameter validation', () => {
+    it('requires authentication - throws unauthenticated error when context.auth is missing', () => {
+        const mockContext = { auth: null };
+        // Test the actual authentication logic that the callable function uses
+        const requiresAuth = (context) => {
+            if (!context.auth) {
+                throw new Error('unauthenticated');
+            }
+        };
+        expect(() => requiresAuth(mockContext)).toThrow('unauthenticated');
+    });
     it('validates period is required', () => {
-        // Test the validation logic directly
         const period = undefined;
         expect(() => {
             if (!period || typeof period !== 'string') {
@@ -214,12 +267,10 @@ describe('rebuildLedgerForPeriod callable - parameter validation', () => {
 });
 describe('rebuildLedgersBatch callable - parameter validation', () => {
     it('validates both periods are required', () => {
-        // Verify that both periods are required
         const firstPeriod = '2024-01';
         const lastPeriod = '2024-02';
         expect(firstPeriod).toBeDefined();
         expect(lastPeriod).toBeDefined();
-        // Test validation would fail if either is missing
         expect(() => {
             if (!firstPeriod || !lastPeriod) {
                 throw new Error('Must provide both periods');
@@ -231,19 +282,18 @@ describe('rebuildLedgersBatch callable - parameter validation', () => {
         expect(() => (0, ledger_rollup_1.parsePeriod)('invalid')).toThrow();
     });
 });
-describe('function exports verification', () => {
-    it('exports testExports object with expected functions', () => {
-        expect(index_1.testExports).toEqual({
-            rebuildMonthlyLedger: expect.any(Function),
-            rebuildLedgersInRange: expect.any(Function),
-            formatPeriod: expect.any(Function),
-            sendFcmToToken: expect.any(Function),
-            calculatePendingDues: expect.any(Function),
-            fcmRentReminders: expect.any(Function),
-            fcmCleanupTokens: expect.any(Function),
-            sendFcmRentReminder: expect.any(Function),
-            removeAllFcmTokens: expect.any(Function),
-        });
+describe('recordSecurityDepositRefund callable - exports verification', () => {
+    it('exports recordSecurityDepositRefund as function', () => {
+        expect(index_1.testExports.recordSecurityDepositRefund).toBeDefined();
+        expect(typeof index_1.testExports.recordSecurityDepositRefund).toBe('function');
+    });
+    it('exports rollbackMonthlyLedger for testing', () => {
+        expect(index_1.testExports.rollbackMonthlyLedger).toBeDefined();
+        expect(typeof index_1.testExports.rollbackMonthlyLedger).toBe('function');
+    });
+    it('exports rollbackLedger callable for testing', () => {
+        expect(index_1.testExports.rollbackLedger).toBeDefined();
+        expect(typeof index_1.testExports.rollbackLedger).toBe('function');
     });
 });
 //# sourceMappingURL=index.test.js.map

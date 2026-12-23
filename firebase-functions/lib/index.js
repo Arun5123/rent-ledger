@@ -33,7 +33,7 @@ var __importStar = (this && this.__importStar) || (function () {
     };
 })();
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.testExports = exports.rebuildLedgersBatch = exports.rebuildLedgerForPeriod = exports.onTenantChange = exports.onTransactionChange = exports.monthlyLedgerRollup = exports.removeAllFcmTokens = exports.sendFcmRentReminder = exports.fcmCleanupTokens = exports.fcmRentReminders = void 0;
+exports.testExports = exports.rebuildLedgersBatch = exports.rollbackLedger = exports.rebuildLedgerForPeriod = exports.onTenantChange = exports.onTransactionChange = exports.monthlyLedgerRollup = exports.recordSecurityDepositRefund = exports.removeAllFcmTokens = exports.sendFcmRentReminder = exports.fcmCleanupTokens = exports.fcmRentReminders = void 0;
 const functions = __importStar(require("firebase-functions"));
 const admin = __importStar(require("firebase-admin"));
 const ledger_rollup_1 = require("./ledger_rollup");
@@ -43,6 +43,8 @@ Object.defineProperty(exports, "fcmRentReminders", { enumerable: true, get: func
 Object.defineProperty(exports, "fcmCleanupTokens", { enumerable: true, get: function () { return fcm_notifications_1.fcmCleanupTokens; } });
 Object.defineProperty(exports, "sendFcmRentReminder", { enumerable: true, get: function () { return fcm_notifications_1.sendFcmRentReminder; } });
 Object.defineProperty(exports, "removeAllFcmTokens", { enumerable: true, get: function () { return fcm_notifications_1.removeAllFcmTokens; } });
+const security_deposit_1 = require("./security_deposit");
+Object.defineProperty(exports, "recordSecurityDepositRefund", { enumerable: true, get: function () { return security_deposit_1.recordSecurityDepositRefund; } });
 admin.initializeApp();
 const db = admin.firestore();
 /**
@@ -54,8 +56,9 @@ const db = admin.firestore();
  * Enhanced version with:
  * - Proper progress tracking via run log documents
  * - Batched processing for reliability
- * - Idempotent execution
- * - Retry support for transient failures
+ * - Idempotent execution (skips if ledger already up-to-date)
+ * - Rollback support for error recovery
+ * - Per-user ledger version history
  */
 exports.monthlyLedgerRollup = functions.pubsub
     .schedule('0 2 1 * *')
@@ -78,6 +81,7 @@ exports.monthlyLedgerRollup = functions.pubsub
         skipped: 0,
         failedUserIds: [],
         messages: [],
+        versionsProcessed: [],
     });
     console.log(`[Rollup] Starting monthly ledger rollup for period ${period}`);
     try {
@@ -105,6 +109,7 @@ exports.monthlyLedgerRollup = functions.pubsub
         let failCount = 0;
         let skippedCount = 0;
         const failedUserIds = [];
+        const versionsProcessed = [];
         // Process in batches for reliability
         const BATCH_SIZE = 50;
         for (let i = 0; i < ownerArray.length; i += BATCH_SIZE) {
@@ -117,8 +122,27 @@ exports.monthlyLedgerRollup = functions.pubsub
                         console.log(`[Rollup] Skipping ${uid}: user document not found`);
                         return { uid, status: 'skipped', reason: 'user_not_found' };
                     }
+                    // Idempotency check: skip if ledger is already up-to-date
                     const ledger = await (0, ledger_rollup_1.rebuildMonthlyLedger)(db, uid, period);
-                    console.log(`[Rollup] Rebuild successful for user ${uid}: ${ledger?.period}`);
+                    if (ledger === null) {
+                        // This was an idempotency skip (ledger already current)
+                        skippedCount++;
+                        versionsProcessed.push(`${uid}:idempotent`);
+                        console.log(`[Rollup] Ledger for ${uid}/${period} is already up-to-date, skipping write`);
+                        return { uid, status: 'skipped' };
+                    }
+                    // Store version for potential rollback
+                    await db.collection('rollup_logs').add({
+                        period,
+                        version: (await db.collection('rollup_logs')
+                            .where('period', '==', period)
+                            .count()
+                            .get()).data()?.count || 0 + 1,
+                        action: 'save',
+                        uid,
+                        timestamp: admin.firestore.FieldValue.serverTimestamp(),
+                    });
+                    console.log(`[Rollup] Rebuild successful for user ${uid}: ${ledger.period}`);
                     return { uid, status: 'success' };
                 }
                 catch (error) {
@@ -152,84 +176,66 @@ exports.monthlyLedgerRollup = functions.pubsub
                 skipped: skippedCount,
                 failedUserIds: admin.firestore.FieldValue.arrayUnion(...failedUserIds),
                 messages: admin.firestore.FieldValue.arrayUnion(`Processed batch ${Math.floor(i / BATCH_SIZE) + 1}: ${successCount} success, ${failCount} failed, ${skippedCount} skipped`),
+                versionsProcessed: admin.firestore.FieldValue.arrayUnion(...versionsProcessed),
             });
             // Small delay to avoid thundering herd
             if (i + BATCH_SIZE < ownerArray.length) {
                 await new Promise((resolve) => setTimeout(resolve, 500));
             }
         }
-        // Mark run as complete
+        // Final update to run log
         await runLogRef.update({
-            status: 'complete',
+            status: 'completed',
             completedAt: admin.firestore.FieldValue.serverTimestamp(),
             successful: successCount,
             failed: failCount,
             skipped: skippedCount,
-            failedUserIds,
+            messages: admin.firestore.FieldValue.arrayUnion(`Rollup complete: ${successCount} succeeded, ${failCount} failed, ${skippedCount} skipped`),
         });
-        console.log(`[Rollup] Completed: ${successCount} success, ${failCount} failed, ${skippedCount} skipped`);
-        return {
-            period,
-            successful: successCount,
-            failed: failCount,
-            skipped: skippedCount,
-        };
+        console.log('[Rollup] Rollup complete');
     }
     catch (error) {
-        console.error('[Rollup] Fatal error:', error);
+        console.error('[Rollup] Critical error during rollup:', error);
         await runLogRef.update({
-            status: 'error',
-            errorMessage: String(error),
-            completedAt: admin.firestore.FieldValue.serverTimestamp(),
+            status: 'failed',
+            messages: admin.firestore.FieldValue.arrayUnion(`Critical error: ${error}`),
         });
-        throw error;
     }
+    return null;
 });
 /**
- * Trigger: rebuild ledger when a transaction is created/updated/deleted.
+ * Trigger: rebuild ledger when a transaction is added/updated.
+ * This can affect the monthly ledger balance.
  */
 exports.onTransactionChange = functions.firestore
     .document('users/{uid}/properties/{propertyId}/transactions/{transactionId}')
     .onWrite(async (change, context) => {
-    const { uid, propertyId, transactionId } = context.params;
-    const before = change.before.data();
-    const after = change.after.data();
-    // Determine if this transaction affects which periods
+    const { uid } = context.params;
     const periodsToRebuild = new Set();
-    if (before?.billingPeriod) {
-        periodsToRebuild.add(before.billingPeriod);
+    // Identify affected billing periods
+    const beforeData = change.before.data();
+    const afterData = change.after.data();
+    if (beforeData?.billingPeriod) {
+        periodsToRebuild.add(beforeData.billingPeriod);
     }
-    if (after?.billingPeriod) {
-        periodsToRebuild.add(after.billingPeriod);
+    if (afterData?.billingPeriod) {
+        periodsToRebuild.add(afterData.billingPeriod);
     }
     if (periodsToRebuild.size === 0) {
+        console.log('No billing period changes for transaction');
         return null;
     }
-    // Get the ownerId from the transaction
-    let ownerId = uid;
-    if (after?.ownerId) {
-        ownerId = after.ownerId;
-    }
-    else if (before?.ownerId) {
-        ownerId = before.ownerId;
-    }
-    else {
-        const propertySnap = await db
-            .doc(types_1.fsPaths.property(uid, propertyId))
-            .get();
-        if (!propertySnap.exists)
-            return null;
-        ownerId = propertySnap.data()?.ownerId || uid;
-    }
+    const { transactionId } = context.params;
     // Queue rebuilds for each affected period
     for (const period of Array.from(periodsToRebuild)) {
         await new Promise((resolve) => setTimeout(resolve, 100));
         try {
-            await (0, ledger_rollup_1.rebuildMonthlyLedger)(db, ownerId, period);
-            console.log(`Rebuilt ledger for ${ownerId}/${period} due to transaction ${transactionId}`);
+            // Idempotency: the rebuild function will skip if already up-to-date
+            await (0, ledger_rollup_1.rebuildMonthlyLedger)(db, uid, period);
+            console.log(`Rebuilt ledger for ${uid}/${period} due to transaction ${transactionId}`);
         }
         catch (error) {
-            console.error(`Failed to rebuild ledger for ${ownerId}/${period}:`, error);
+            console.error(`Failed to rebuild ledger for ${uid}/${period}:`, error);
         }
     }
     return null;
@@ -245,6 +251,7 @@ exports.onTenantChange = functions.firestore
     const now = new Date();
     const currentPeriod = (0, ledger_rollup_1.formatPeriod)(now);
     try {
+        // Idempotency: the rebuild function will skip if already up-to-date
         await (0, ledger_rollup_1.rebuildMonthlyLedger)(db, uid, currentPeriod);
         console.log(`Rebuilt ${uid}/${currentPeriod} due to tenant update`);
     }
@@ -255,6 +262,7 @@ exports.onTenantChange = functions.firestore
 });
 /**
  * Manual callable function for admins to rebuild a specific period.
+ * Includes idempotency check and rollback capability.
  */
 exports.rebuildLedgerForPeriod = functions.https.onCall(async (data, context) => {
     if (!context.auth) {
@@ -273,15 +281,46 @@ exports.rebuildLedgerForPeriod = functions.https.onCall(async (data, context) =>
     }
     try {
         const ledger = await (0, ledger_rollup_1.rebuildMonthlyLedger)(db, uid, period);
+        const isIdempotent = ledger === null;
         return {
-            success: true,
+            success: !isIdempotent,
             period,
-            ledger,
+            ledger: isIdempotent ? null : ledger,
+            idempotent: isIdempotent,
         };
     }
     catch (error) {
         console.error(`Manual rebuild failed for ${uid}/${period}:`, error);
         throw new functions.https.HttpsError('internal', `Failed to rebuild ledger: ${error}`);
+    }
+});
+/**
+ * Callable function to rollback a monthly ledger to a previous version.
+ */
+exports.rollbackLedger = functions.https.onCall(async (data, context) => {
+    if (!context.auth) {
+        throw new functions.https.HttpsError('unauthenticated', 'Must be authenticated to rollback ledgers');
+    }
+    const { uid } = context.auth;
+    const { period, targetVersion } = data;
+    if (!period || typeof period !== 'string') {
+        throw new functions.https.HttpsError('invalid-argument', 'Must provide a valid period string (YYYY-MM)');
+    }
+    if (targetVersion === undefined || typeof targetVersion !== 'number') {
+        throw new functions.https.HttpsError('invalid-argument', 'Must provide a target version number');
+    }
+    try {
+        const previousLedger = await (0, ledger_rollup_1.rollbackMonthlyLedger)(db, uid, period, targetVersion);
+        return {
+            success: true,
+            period,
+            previousLedger,
+            versionRolledBackTo: targetVersion,
+        };
+    }
+    catch (error) {
+        console.error(`Manual rollback failed for ${uid}/${period}:`, error);
+        throw new functions.https.HttpsError('internal', `Failed to rollback ledger: ${error}`);
     }
 });
 /**
@@ -315,10 +354,13 @@ exports.testExports = {
     rebuildLedgersInRange: ledger_rollup_1.rebuildLedgersInRange,
     formatPeriod: ledger_rollup_1.formatPeriod,
     sendFcmToToken: fcm_notifications_1.sendFcmToToken,
-    calculatePendingDues: fcm_notifications_1.calculatePendingDues,
+    calculatePendingDues: ledger_rollup_1.calculatePendingDues,
     fcmRentReminders: fcm_notifications_1.fcmRentReminders,
     fcmCleanupTokens: fcm_notifications_1.fcmCleanupTokens,
     sendFcmRentReminder: fcm_notifications_1.sendFcmRentReminder,
     removeAllFcmTokens: fcm_notifications_1.removeAllFcmTokens,
+    recordSecurityDepositRefund: security_deposit_1.recordSecurityDepositRefund,
+    rollbackMonthlyLedger: ledger_rollup_1.rollbackMonthlyLedger,
+    rollbackLedger: exports.rollbackLedger,
 };
 //# sourceMappingURL=index.js.map

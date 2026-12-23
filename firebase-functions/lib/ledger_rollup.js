@@ -5,8 +5,10 @@ exports.deduplicateTransactions = deduplicateTransactions;
 exports.formatPeriod = formatPeriod;
 exports.isIncome = isIncome;
 exports.isRecurringIncome = isRecurringIncome;
+exports.isWaiverType = isWaiverType;
 exports.calculatePendingDues = calculatePendingDues;
 exports.rebuildMonthlyLedger = rebuildMonthlyLedger;
+exports.rollbackMonthlyLedger = rollbackMonthlyLedger;
 exports.rebuildLedgersInRange = rebuildLedgersInRange;
 const firestore_1 = require("firebase-admin/firestore");
 const types_1 = require("./types");
@@ -49,6 +51,10 @@ function isRecurringIncome(type) {
         types_1.TransactionType.WATER_BILL,
     ].includes(type);
 }
+/** Check if transaction is a waiver */
+function isWaiverType(type) {
+    return type === types_1.TransactionType.WAIVER;
+}
 /** Calculate pending dues for a tenant */
 function calculatePendingDues(tenant, property, transactions, targetPeriod) {
     const { leaseStartDate, status } = tenant;
@@ -56,16 +62,16 @@ function calculatePendingDues(tenant, property, transactions, targetPeriod) {
         return { pendingDues: 0, isOverdue: false };
     }
     const leaseStart = leaseStartDate.toDate();
-    const periodDate = targetPeriod.split('-').map((p) => parseInt(p, 10));
-    const periodEnd = new Date(periodDate[0], periodDate[1], 0); // Last day of month
+    const periodParts = targetPeriod.split('-').map((p) => parseInt(p, 10));
+    const periodEnd = new Date(periodParts[0], periodParts[1], 0); // Last day of month
     // Tenant's lease must have started
     if (leaseStart > periodEnd) {
         return { pendingDues: 0, isOverdue: false };
     }
     // Calculate expected rent for the period
     const daysInPeriod = periodEnd.getDate();
-    const daysOccupied = leaseStart.getFullYear() === periodDate[0] &&
-        leaseStart.getMonth() + 1 === periodDate[1]
+    const daysOccupied = leaseStart.getFullYear() === periodParts[0] &&
+        leaseStart.getMonth() + 1 === periodParts[1]
         ? periodEnd.getDate() - leaseStart.getDate() + 1
         : periodEnd.getDate();
     // Use override values if present
@@ -80,6 +86,33 @@ function calculatePendingDues(tenant, property, transactions, targetPeriod) {
         .reduce((sum, t) => sum + t.amount, 0);
     const pendingDues = Math.max(0, expectedRent - collected);
     return { pendingDues, isOverdue: pendingDues > 0.5 };
+}
+/** Get the current stored ledger for comparison (for idempotency) */
+async function getCurrentLedger(db, uid, period) {
+    const docRef = db.collection(types_1.fsPaths.monthlyLedgers(uid)).doc(period);
+    const snap = await docRef.get();
+    if (!snap.exists) {
+        return null;
+    }
+    const data = snap.data();
+    return {
+        ...data,
+        // Keep updatedAt as Timestamp - compare using toDate().getTime()
+        updatedAt: data.updatedAt,
+    };
+}
+/** Compare two Timestamps by converting to milliseconds */
+function compareTimestamps(ts1, ts2) {
+    return ts1.toDate().getTime() >= ts2.toDate().getTime();
+}
+/** Check if the ledger is already up-to-date (idempotency check) */
+async function isLedgerCurrent(db, uid, period, newUpdatedAt) {
+    const current = await getCurrentLedger(db, uid, period);
+    if (!current) {
+        return false; // No existing ledger, so this is a new write (not redundant)
+    }
+    // If existing ledger was updated at or after the new data timestamp, it's current
+    return compareTimestamps(current.updatedAt, newUpdatedAt);
 }
 /** Main rollup function - calculates MonthlyLedger from transactions */
 async function rebuildMonthlyLedger(db, uid, period) {
@@ -145,7 +178,7 @@ async function rebuildMonthlyLedger(db, uid, period) {
             continue;
         const summary = propertyBreakdown[propId];
         txnCount++;
-        if ((0, types_1.isWaiver)(txn.type)) {
+        if (isWaiverType(txn.type)) {
             // WAIVER counts but doesn't affect amounts
             continue;
         }
@@ -206,9 +239,92 @@ async function rebuildMonthlyLedger(db, uid, period) {
         transactionCount: txnCount,
         updatedAt: firestore_1.Timestamp.now(),
     };
-    // Write to Firestore
+    // Idempotency check: skip if ledger is already up-to-date
+    const newUpdatedAt = ledger.updatedAt;
+    const isCurrent = await isLedgerCurrent(db, uid, period, newUpdatedAt);
+    if (isCurrent) {
+        // Return the existing ledger instead of overwriting
+        const existingDoc = db.collection(types_1.fsPaths.monthlyLedgers(uid)).doc(period);
+        const existingSnap = await existingDoc.get();
+        if (existingSnap.exists) {
+            const existingData = existingSnap.data();
+            return {
+                ...existingData,
+                // Ensure updatedAt is preserved as Timestamp
+                updatedAt: existingData.updatedAt,
+            };
+        }
+        return null;
+    }
+    // Store version for rollback before writing
+    await storeLedgerVersion(db, uid, period, ledger, 1);
+    // Write to Firestore (only if not idempotent skip)
     await db.collection(types_1.fsPaths.monthlyLedgers(uid)).doc(period).set(ledger);
     return ledger;
+}
+/** Store a version of the ledger for rollback purposes */
+async function storeLedgerVersion(db, uid, period, ledger, version) {
+    const logRef = db.collection('rollup_logs').doc();
+    await logRef.set({
+        period,
+        version,
+        action: 'save',
+        uid,
+        timestamp: firestore_1.Timestamp.now(),
+        ledgerSnapshot: {
+            period: ledger.period,
+            year: ledger.year,
+            month: ledger.month,
+            totalRentCollected: ledger.totalRentCollected,
+            totalMaintenanceCollected: ledger.totalMaintenanceCollected,
+            totalEbCollected: ledger.totalEbCollected,
+            totalOtherIncome: ledger.totalOtherIncome,
+            totalExpensesIncurred: ledger.totalExpensesIncurred,
+            pendingDues: ledger.pendingDues,
+            pendingTenantCount: ledger.pendingTenantCount,
+            propertyBreakdown: ledger.propertyBreakdown,
+            transactionCount: ledger.transactionCount,
+            updatedAt: ledger.updatedAt,
+        },
+    });
+}
+/** Rollback the monthly ledger to a previous version */
+async function rollbackMonthlyLedger(db, uid, period, targetVersion) {
+    const ledgerDoc = db.collection(types_1.fsPaths.monthlyLedgers(uid)).doc(period);
+    const snap = await ledgerDoc.get();
+    if (!snap.exists) {
+        throw new Error(`No ledger found for period ${period}`);
+    }
+    const data = snap.data();
+    // Query the rollup_logs collection for version history
+    const logsSnap = await db
+        .collection('rollup_logs')
+        .where('period', '==', period)
+        .orderBy('version', 'desc')
+        .limit(targetVersion + 1)
+        .get();
+    if (logsSnap.empty) {
+        throw new Error(`No rollback version ${targetVersion} found for period ${period}`);
+    }
+    const logs = logsSnap.docs;
+    if (targetVersion >= logs.length) {
+        throw new Error(`Version ${targetVersion} out of range. Available versions: ${logs.length}`);
+    }
+    const targetLog = logs[targetVersion];
+    const logData = targetLog.data();
+    const previousLedger = logData.ledgerSnapshot;
+    // Restore the previous ledger
+    await ledgerDoc.set(previousLedger);
+    // Log the rollback
+    await db.collection('rollup_logs').add({
+        period,
+        version: targetVersion + 1, // Next version after rollback
+        action: 'rollback',
+        rolledBackToVersion: targetVersion,
+        uid,
+        timestamp: firestore_1.Timestamp.now(),
+    });
+    return previousLedger;
 }
 /** Batch rollup for all months in a given date range */
 async function rebuildLedgersInRange(db, uid, firstPeriod, lastPeriod) {

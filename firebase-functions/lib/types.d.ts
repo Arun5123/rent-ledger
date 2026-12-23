@@ -63,6 +63,12 @@ export interface PropertyData {
     createdAt: Timestamp;
     updatedAt: Timestamp;
 }
+/** Tenant exit details captured at move-out */
+export interface ExitDetails {
+    meterPhotoUrl?: string;
+    finalMeterReading: number;
+    previousMeterReading: number;
+}
 /** Tenant document data */
 export interface TenantData {
     tenantId: string;
@@ -76,7 +82,7 @@ export interface TenantData {
     advanceDepositAmount: number;
     rentOverride?: number;
     maintenanceOverride?: number;
-    exitDetails?: unknown;
+    exitDetails?: ExitDetails;
     createdAt: Timestamp;
     updatedAt: Timestamp;
 }

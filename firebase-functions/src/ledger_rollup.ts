@@ -362,6 +362,9 @@ async function storeLedgerVersion(
     uid,
     timestamp: Timestamp.now(),
     ledgerSnapshot: {
+      period: ledger.period,
+      year: ledger.year,
+      month: ledger.month,
       totalRentCollected: ledger.totalRentCollected,
       totalMaintenanceCollected: ledger.totalMaintenanceCollected,
       totalEbCollected: ledger.totalEbCollected,
@@ -369,7 +372,9 @@ async function storeLedgerVersion(
       totalExpensesIncurred: ledger.totalExpensesIncurred,
       pendingDues: ledger.pendingDues,
       pendingTenantCount: ledger.pendingTenantCount,
+      propertyBreakdown: ledger.propertyBreakdown,
       transactionCount: ledger.transactionCount,
+      updatedAt: ledger.updatedAt,
     },
   });
 }
@@ -412,7 +417,13 @@ export async function rollbackMonthlyLedger(
   }
 
   const targetLog = logs[targetVersion];
-  const previousLedger = targetLog.data() as MonthlyLedgerData;
+  const logData = targetLog.data() as {
+    period: string;
+    year: number;
+    month: number;
+    ledgerSnapshot: MonthlyLedgerData;
+  };
+  const previousLedger = logData.ledgerSnapshot;
 
   // Restore the previous ledger
   await ledgerDoc.set(previousLedger);

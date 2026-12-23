@@ -221,10 +221,10 @@ export const monthlyLedgerRollup = functions.pubsub
 export const onTransactionChange = functions.firestore
   .document('users/{uid}/properties/{propertyId}/transactions/{transactionId}')
   .onWrite(async (change, context) => {
-    const { uid } = context.params;
+    const { uid, propertyId, transactionId } = context.params;
     const periodsToRebuild = new Set<string>();
 
-    // Identify affected billing periods
+    // Determine if this transaction affects which periods
     const beforeData = change.before.data();
     const afterData = change.after.data();
 
@@ -236,11 +236,22 @@ export const onTransactionChange = functions.firestore
     }
 
     if (periodsToRebuild.size === 0) {
-      console.log('No billing period changes for transaction');
       return null;
     }
 
-    const { transactionId } = context.params;
+    // Get the ownerId from the transaction
+    let ownerId: string = uid;
+    if (afterData?.ownerId) {
+      ownerId = afterData.ownerId;
+    } else if (beforeData?.ownerId) {
+      ownerId = beforeData.ownerId;
+    } else {
+      const propertySnap = await db
+        .doc(fsPaths.property(uid, propertyId))
+        .get();
+      if (!propertySnap.exists) return null;
+      ownerId = propertySnap.data()?.ownerId || uid;
+    }
 
     // Queue rebuilds for each affected period
     for (const period of Array.from(periodsToRebuild)) {
@@ -248,15 +259,10 @@ export const onTransactionChange = functions.firestore
 
       try {
         // Idempotency: the rebuild function will skip if already up-to-date
-        await rebuildMonthlyLedger(db, uid, period);
-        console.log(
-          `Rebuilt ledger for ${uid}/${period} due to transaction ${transactionId}`,
-        );
+        await rebuildMonthlyLedger(db, ownerId, period);
+        console.log(`Rebuilt ledger for ${ownerId}/${period} due to transaction ${transactionId}`);
       } catch (error) {
-        console.error(
-          `Failed to rebuild ledger for ${uid}/${period}:`,
-          error,
-        );
+        console.error(`Failed to rebuild ledger for ${ownerId}/${period}:`, error);
       }
     }
 
