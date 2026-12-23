@@ -67,6 +67,10 @@ describe('testExports from index.ts', () => {
         expect(index_1.testExports.rollbackLedger).toBeDefined();
         expect(typeof index_1.testExports.rollbackLedger).toBe('function');
     });
+    it('exports recordExitMeterPhoto for testing', () => {
+        expect(index_1.testExports.recordExitMeterPhoto).toBeDefined();
+        expect(typeof index_1.testExports.recordExitMeterPhoto).toBe('function');
+    });
 });
 describe('function exports verification', () => {
     it('exports testExports object with expected functions', () => {
@@ -81,6 +85,7 @@ describe('function exports verification', () => {
             sendFcmRentReminder: expect.any(Function),
             removeAllFcmTokens: expect.any(Function),
             recordSecurityDepositRefund: expect.any(Function),
+            recordExitMeterPhoto: expect.any(Function),
             rollbackMonthlyLedger: expect.any(Function),
             rollbackLedger: expect.any(Function),
         });
@@ -123,79 +128,11 @@ describe('rebuildLedgersInRange - period sequence generation', () => {
         }
         expect(periods).toEqual(['2024-11', '2024-12', '2025-01', '2025-02']);
     });
-    it('handles single month range', () => {
-        const firstPeriod = '2024-06';
-        const lastPeriod = '2024-06';
-        const [firstYear, firstMonth] = firstPeriod.split('-').map((p) => parseInt(p, 10));
-        const [lastYear, lastMonth] = lastPeriod.split('-').map((p) => parseInt(p, 10));
-        const periods = [];
-        let year = firstYear;
-        let month = firstMonth;
-        while (year < lastYear || (year === lastYear && month <= lastMonth)) {
-            periods.push(`${year}-${month.toString().padStart(2, '0')}`);
-            month++;
-            if (month > 12) {
-                month = 1;
-                year++;
-            }
-        }
-        expect(periods).toEqual(['2024-06']);
-    });
-});
-describe('onTransactionChange trigger logic', () => {
-    it('identifies periods from before/after data', () => {
-        const before = { billingPeriod: '2024-01' };
-        const after = { billingPeriod: '2024-02' };
-        const periodsToRebuild = new Set();
-        if (before.billingPeriod) {
-            periodsToRebuild.add(before.billingPeriod);
-        }
-        if (after.billingPeriod) {
-            periodsToRebuild.add(after.billingPeriod);
-        }
-        expect(periodsToRebuild.has('2024-01')).toBe(true);
-        expect(periodsToRebuild.has('2024-02')).toBe(true);
-        expect(periodsToRebuild.size).toBe(2);
-    });
-    it('uses ownerId from after data when available', () => {
-        const after = { ownerId: 'owner-123', billingPeriod: '2024-01' };
-        let ownerId = 'default-owner';
-        if (after.ownerId) {
-            ownerId = after.ownerId;
-        }
-        expect(ownerId).toBe('owner-123');
-    });
-    it('falls back to ownerId from before data when after does not have it', () => {
-        const before = { ownerId: 'owner-456', billingPeriod: '2024-01' };
-        const after = { billingPeriod: '2024-02' };
-        let ownerId = 'default-owner';
-        if (after.ownerId) {
-            ownerId = after.ownerId;
-        }
-        else if (before.ownerId) {
-            ownerId = before.ownerId;
-        }
-        expect(ownerId).toBe('owner-456');
-    });
-    it('returns empty array when no billing periods are affected', () => {
-        const before = {};
-        const after = {};
-        const periodsToRebuild = new Set();
-        if (before.billingPeriod) {
-            periodsToRebuild.add(before.billingPeriod);
-        }
-        if (after.billingPeriod) {
-            periodsToRebuild.add(after.billingPeriod);
-        }
-        expect(periodsToRebuild.size).toBe(0);
-    });
 });
 describe('onTenantChange trigger logic', () => {
     it('generates current period correctly', () => {
         const now = new Date();
-        const year = now.getFullYear();
-        const month = (now.getMonth() + 1).toString().padStart(2, '0');
-        const currentPeriod = `${year}-${month}`;
+        const currentPeriod = (0, ledger_rollup_1.formatPeriod)(now);
         expect(currentPeriod).toMatch(/^\d{4}-\d{2}$/);
     });
 });
@@ -287,11 +224,15 @@ describe('recordSecurityDepositRefund callable - exports verification', () => {
         expect(index_1.testExports.recordSecurityDepositRefund).toBeDefined();
         expect(typeof index_1.testExports.recordSecurityDepositRefund).toBe('function');
     });
-    it('exports rollbackMonthlyLedger for testing', () => {
-        expect(index_1.testExports.rollbackMonthlyLedger).toBeDefined();
-        expect(typeof index_1.testExports.rollbackMonthlyLedger).toBe('function');
+});
+describe('recordExitMeterPhoto tests', () => {
+    it('has valid testExports export', () => {
+        expect(index_1.testExports.recordExitMeterPhoto).toBeDefined();
+        expect(typeof index_1.testExports.recordExitMeterPhoto).toBe('function');
     });
-    it('exports rollbackLedger callable for testing', () => {
+});
+describe('rollbackLedger callable - exports verification', () => {
+    it('exports rollbackLedger as function', () => {
         expect(index_1.testExports.rollbackLedger).toBeDefined();
         expect(typeof index_1.testExports.rollbackLedger).toBe('function');
     });

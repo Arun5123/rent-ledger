@@ -3,52 +3,52 @@ import { Timestamp } from 'firebase-admin/firestore';
 /** Transaction type enum - must match Dart enums.dart */
 // eslint-disable-next-line @typescript-eslint/no-unused-vars
 export enum TransactionType {
-  // eslint-disable-next-line no-unused-vars
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars
   RENT_PAYMENT = 'RENT_PAYMENT',
-  // eslint-disable-next-line no-unused-vars
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars
   MAINTENANCE_FEE = 'MAINTENANCE_FEE',
-  // eslint-disable-next-line no-unused-vars
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars
   EB_BILL = 'EB_BILL',
-  // eslint-disable-next-line no-unused-vars
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars
   WATER_BILL = 'WATER_BILL',
-  // eslint-disable-next-line no-unused-vars
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars
   ADVANCE_RECEIVED = 'ADVANCE_RECEIVED',
-  // eslint-disable-next-line no-unused-vars
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars
   ADVANCE_REFUND = 'ADVANCE_REFUND',
-  // eslint-disable-next-line no-unused-vars
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars
   PROPERTY_EXPENSE = 'PROPERTY_EXPENSE',
-  // eslint-disable-next-line no-unused-vars
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars
   OTHER = 'OTHER',
-  // eslint-disable-next-line no-unused-vars
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars
   WAIVER = 'WAIVER',
 }
 
 /** Category for transactions */
 // eslint-disable-next-line @typescript-eslint/no-unused-vars
 export enum TransactionCategory {
-  // eslint-disable-next-line no-unused-vars
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars
   INCOME = 'INCOME',
-  // eslint-disable-next-line no-unused-vars
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars
   EXPENSE = 'EXPENSE',
 }
 
 /** Tenant status enum */
 // eslint-disable-next-line @typescript-eslint/no-unused-vars
 export enum TenantStatus {
-  // eslint-disable-next-line no-unused-vars
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars
   ACTIVE = 'ACTIVE',
-  // eslint-disable-next-line no-unused-vars
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars
   EXITED = 'EXITED',
 }
 
 /** Property status enum */
 // eslint-disable-next-line @typescript-eslint/no-unused-vars
 export enum PropertyStatus {
-  // eslint-disable-next-line no-unused-vars
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars
   VACANT = 'VACANT',
-  // eslint-disable-next-line no-unused-vars
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars
   OCCUPIED = 'OCCUPIED',
-  // eslint-disable-next-line no-unused-vars
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars
   UNDER_MAINTENANCE = 'UNDER_MAINTENANCE',
 }
 
@@ -164,4 +164,6 @@ export const fsPaths = {
   transactions: (uid: string, propertyId: string) =>
     `users/${uid}/properties/${propertyId}/transactions`,
   monthlyLedgers: (uid: string) => `users/${uid}/monthly_ledgers`,
+  tenant: (uid: string, propertyId: string, tenantId: string) =>
+    `users/${uid}/properties/${propertyId}/tenants/${tenantId}`,
 };

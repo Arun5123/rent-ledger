@@ -1,8 +1,11 @@
 import * as functions from 'firebase-functions';
-import { rebuildMonthlyLedger, rebuildLedgersInRange, formatPeriod, calculatePendingDues, rollbackMonthlyLedger } from './ledger_rollup';
-import { sendFcmToToken, fcmRentReminders, fcmCleanupTokens, sendFcmRentReminder, removeAllFcmTokens } from './fcm_notifications';
+import { rebuildMonthlyLedger, rebuildLedgersInRange, formatPeriod } from './ledger_rollup';
+import { sendFcmToToken, calculatePendingDues, fcmRentReminders, fcmCleanupTokens, sendFcmRentReminder, removeAllFcmTokens } from './fcm_notifications';
 import { recordSecurityDepositRefund } from './security_deposit';
-export { fcmRentReminders, fcmCleanupTokens, sendFcmRentReminder, removeAllFcmTokens, recordSecurityDepositRefund };
+import { recordExitMeterPhoto } from './record_exit_meter_photo';
+import { rollbackMonthlyLedger } from './ledger_rollup';
+import { rollbackLedger } from './rollback_ledger';
+export { fcmRentReminders, fcmCleanupTokens, sendFcmRentReminder, removeAllFcmTokens, recordSecurityDepositRefund, recordExitMeterPhoto, rollbackLedger };
 /**
  * Scheduled function to run on the 1st of every month at 02:00 UTC
  * to rebuild the previous month's ledger.
@@ -15,6 +18,7 @@ export { fcmRentReminders, fcmCleanupTokens, sendFcmRentReminder, removeAllFcmTo
  * - Idempotent execution (skips if ledger already up-to-date)
  * - Rollback support for error recovery
  * - Per-user ledger version history
+ * - Retry support for transient failures
  */
 export declare const monthlyLedgerRollup: functions.CloudFunction<unknown>;
 /**
@@ -33,10 +37,6 @@ export declare const onTenantChange: functions.CloudFunction<functions.Change<fu
  */
 export declare const rebuildLedgerForPeriod: functions.HttpsFunction & functions.Runnable<any>;
 /**
- * Callable function to rollback a monthly ledger to a previous version.
- */
-export declare const rollbackLedger: functions.HttpsFunction & functions.Runnable<any>;
-/**
  * Callable function to rebuild ledgers for a date range.
  */
 export declare const rebuildLedgersBatch: functions.HttpsFunction & functions.Runnable<any>;
@@ -51,6 +51,7 @@ export declare const testExports: {
     sendFcmRentReminder: functions.HttpsFunction & functions.Runnable<any>;
     removeAllFcmTokens: functions.HttpsFunction & functions.Runnable<any>;
     recordSecurityDepositRefund: functions.HttpsFunction & functions.Runnable<any>;
+    recordExitMeterPhoto: functions.HttpsFunction & functions.Runnable<any>;
     rollbackMonthlyLedger: typeof rollbackMonthlyLedger;
     rollbackLedger: functions.HttpsFunction & functions.Runnable<any>;
 };

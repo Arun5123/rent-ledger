@@ -5,23 +5,22 @@ import {
   rebuildLedgersInRange,
   formatPeriod,
   parsePeriod,
-  calculatePendingDues,
-  deduplicateTransactions,
-  rollbackMonthlyLedger,
 } from './ledger_rollup';
 import { fsPaths } from './types';
 import {
   sendFcmToToken,
+  calculatePendingDues,
   fcmRentReminders,
   fcmCleanupTokens,
   sendFcmRentReminder,
   removeAllFcmTokens,
 } from './fcm_notifications';
-import {
-  recordSecurityDepositRefund,
-} from './security_deposit';
+import { recordSecurityDepositRefund } from './security_deposit';
+import { recordExitMeterPhoto } from './record_exit_meter_photo';
+import { rollbackMonthlyLedger } from './ledger_rollup';
+import { rollbackLedger } from './rollback_ledger';
 
-export { fcmRentReminders, fcmCleanupTokens, sendFcmRentReminder, removeAllFcmTokens, recordSecurityDepositRefund };
+export { fcmRentReminders, fcmCleanupTokens, sendFcmRentReminder, removeAllFcmTokens, recordSecurityDepositRefund, recordExitMeterPhoto, rollbackLedger };
 
 admin.initializeApp();
 const db = admin.firestore();
@@ -38,6 +37,7 @@ const db = admin.firestore();
  * - Idempotent execution (skips if ledger already up-to-date)
  * - Rollback support for error recovery
  * - Per-user ledger version history
+ * - Retry support for transient failures
  */
 export const monthlyLedgerRollup = functions.pubsub
   .schedule('0 2 1 * *')
@@ -61,8 +61,8 @@ export const monthlyLedgerRollup = functions.pubsub
       failed: 0,
       skipped: 0,
       failedUserIds: [],
-      messages: [],
       versionsProcessed: [],
+      messages: [],
     });
 
     console.log(`[Rollup] Starting monthly ledger rollup for period ${period}`);
@@ -115,7 +115,6 @@ export const monthlyLedgerRollup = functions.pubsub
               return { uid, status: 'skipped', reason: 'user_not_found' };
             }
 
-            // Idempotency check: skip if ledger is already up-to-date
             const ledger = await rebuildMonthlyLedger(db, uid, period);
 
             if (ledger === null) {
@@ -139,6 +138,8 @@ export const monthlyLedgerRollup = functions.pubsub
               uid,
               timestamp: admin.firestore.FieldValue.serverTimestamp(),
             });
+
+            versionsProcessed.push(`${uid}:${Date.now()}`);
 
             console.log(
               `[Rollup] Rebuild successful for user ${uid}: ${ledger.period}`,
@@ -176,11 +177,11 @@ export const monthlyLedgerRollup = functions.pubsub
           failedUserIds: admin.firestore.FieldValue.arrayUnion(
             ...failedUserIds,
           ),
-          messages: admin.firestore.FieldValue.arrayUnion(
-            `Processed batch ${Math.floor(i / BATCH_SIZE) + 1}: ${successCount} success, ${failCount} failed, ${skippedCount} skipped`,
-          ),
           versionsProcessed: admin.firestore.FieldValue.arrayUnion(
             ...versionsProcessed,
+          ),
+          messages: admin.firestore.FieldValue.arrayUnion(
+            `Processed batch ${Math.floor(i / BATCH_SIZE) + 1}: ${successCount} success, ${failCount} failed, ${skippedCount} skipped`,
           ),
         });
 
@@ -201,7 +202,6 @@ export const monthlyLedgerRollup = functions.pubsub
           `Rollup complete: ${successCount} succeeded, ${failCount} failed, ${skippedCount} skipped`,
         ),
       });
-
       console.log('[Rollup] Rollup complete');
     } catch (error) {
       console.error('[Rollup] Critical error during rollup:', error);
@@ -236,6 +236,7 @@ export const onTransactionChange = functions.firestore
     }
 
     if (periodsToRebuild.size === 0) {
+      console.log('No billing period changes for transaction');
       return null;
     }
 
@@ -277,11 +278,26 @@ export const onTenantChange = functions.firestore
   .document('users/{uid}/properties/{propertyId}/tenants/{tenantId}')
   .onWrite(async (change, context) => {
     const { uid } = context.params;
-    const now = new Date();
-    const currentPeriod = formatPeriod(now);
+    const after = change.after.data();
 
+    if (!after) {
+      return null;
+    }
+
+    // Only rebuild for active tenants
+    if (after.status !== 'ACTIVE') {
+      return null;
+    }
+
+    // Only rebuild if lease has started
+    const leaseStart = after.leaseStartDate?.toDate();
+    const now = new Date();
+    if (!leaseStart || leaseStart > now) {
+      return null;
+    }
+
+    const currentPeriod = formatPeriod(now);
     try {
-      // Idempotency: the rebuild function will skip if already up-to-date
       await rebuildMonthlyLedger(db, uid, currentPeriod);
       console.log(`Rebuilt ${uid}/${currentPeriod} due to tenant update`);
     } catch (error) {
@@ -343,53 +359,6 @@ export const rebuildLedgerForPeriod = functions.https.onCall(
 );
 
 /**
- * Callable function to rollback a monthly ledger to a previous version.
- */
-export const rollbackLedger = functions.https.onCall(
-  async (data, context) => {
-    if (!context.auth) {
-      throw new functions.https.HttpsError(
-        'unauthenticated',
-        'Must be authenticated to rollback ledgers',
-      );
-    }
-
-    const { uid } = context.auth;
-    const { period, targetVersion } = data;
-
-    if (!period || typeof period !== 'string') {
-      throw new functions.https.HttpsError(
-        'invalid-argument',
-        'Must provide a valid period string (YYYY-MM)',
-      );
-    }
-
-    if (targetVersion === undefined || typeof targetVersion !== 'number') {
-      throw new functions.https.HttpsError(
-        'invalid-argument',
-        'Must provide a target version number',
-      );
-    }
-
-    try {
-      const previousLedger = await rollbackMonthlyLedger(db, uid, period, targetVersion);
-      return {
-        success: true,
-        period,
-        previousLedger,
-        versionRolledBackTo: targetVersion,
-      };
-    } catch (error) {
-      console.error(`Manual rollback failed for ${uid}/${period}:`, error);
-      throw new functions.https.HttpsError(
-        'internal',
-        `Failed to rollback ledger: ${error}`,
-      );
-    }
-  },
-);
-
-/**
  * Callable function to rebuild ledgers for a date range.
  */
 export const rebuildLedgersBatch = functions.https.onCall(
@@ -445,6 +414,7 @@ export const testExports = {
   sendFcmRentReminder,
   removeAllFcmTokens,
   recordSecurityDepositRefund,
+  recordExitMeterPhoto,
   rollbackMonthlyLedger,
   rollbackLedger,
 };

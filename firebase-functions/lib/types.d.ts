@@ -127,4 +127,5 @@ export declare const fsPaths: {
     property: (uid: string, propertyId: string) => string;
     transactions: (uid: string, propertyId: string) => string;
     monthlyLedgers: (uid: string) => string;
+    tenant: (uid: string, propertyId: string, tenantId: string) => string;
 };

@@ -2,7 +2,7 @@
 Object.defineProperty(exports, "__esModule", { value: true });
 describe('types', () => {
     describe('ExitDetails', () => {
-        it('requires meterPhotoUrl, finalMeterReading, and previousMeterReading', () => {
+        it('accepts meterPhotoUrl, finalMeterReading, and previousMeterReading', () => {
             const exitDetails = {
                 meterPhotoUrl: 'https://example.com/photo.jpg',
                 finalMeterReading: 2500,
