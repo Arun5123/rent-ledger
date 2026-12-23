@@ -112,9 +112,9 @@ class _TransactionEntrySheetState
     _tenantId = existing?.tenantId ?? widget.presetTenantId;
     _recordedAt = existing?.recordedAt ?? DateTime.now();
     _billingPeriod = existing?.billingPeriod ??
-        widget.presetBillingPeriod ?? Formatters.periodKey(DateTime.now());
-    _expenseCategory =
-        existing?.expenseCategory ?? ExpenseCategory.MAINTENANCE;
+        widget.presetBillingPeriod ??
+        Formatters.periodKey(DateTime.now());
+    _expenseCategory = existing?.expenseCategory ?? ExpenseCategory.MAINTENANCE;
     _meterPhotoUrl = existing?.meterPhotoUrl ?? eb?.meterPhotoUrl;
     _receiptUrl = existing?.receiptUrl;
 
@@ -318,11 +318,8 @@ class _TransactionEntrySheetState
     setState(() => _uploadingReceipt = true);
     try {
       final bytes = await picked.readAsBytes();
-      final url = await ref
-          .read(storageRepositoryProvider)
-          .uploadBytes(
-            path:
-                'users/$uid/properties/${widget.propertyId}/receipts/'
+      final url = await ref.read(storageRepositoryProvider).uploadBytes(
+            path: 'users/$uid/properties/${widget.propertyId}/receipts/'
                 '${DateTime.now().millisecondsSinceEpoch}.jpg',
             bytes: bytes,
             contentType: 'image/jpeg',
@@ -402,7 +399,7 @@ class _TransactionEntrySheetState
   Tenant? _selectedTenant() {
     final tenants =
         ref.read(propertyTenantsProvider(widget.propertyId)).valueOrNull ??
-        const <Tenant>[];
+            const <Tenant>[];
     final id = _tenantId;
     if (id == null) return null;
     for (final tenant in tenants) {
@@ -414,9 +411,8 @@ class _TransactionEntrySheetState
   LedgerTransaction _buildTransaction(String uid, Tenant? tenant) {
     final existing = widget.existing;
     final eb = _type.usesMeterReading ? _computeEb() : null;
-    final amount = eb != null
-        ? eb.amount
-        : (double.tryParse(_amount.text.trim()) ?? 0);
+    final amount =
+        eb != null ? eb.amount : (double.tryParse(_amount.text.trim()) ?? 0);
     final notes = _notes.text.trim();
     final ownerId = existing != null && existing.ownerId.isNotEmpty
         ? existing.ownerId
@@ -572,9 +568,10 @@ class _TransactionEntrySheetState
     final theme = Theme.of(context);
     final ledgerColors = context.ledgerColors;
     final property = ref.watch(propertyProvider(widget.propertyId));
-    final propertyTransactions =
-        ref.watch(propertyTransactionsProvider(widget.propertyId)).valueOrNull ??
-            const <LedgerTransaction>[];
+    final propertyTransactions = ref
+            .watch(propertyTransactionsProvider(widget.propertyId))
+            .valueOrNull ??
+        const <LedgerTransaction>[];
 
     final tenants =
         (ref.watch(propertyTenantsProvider(widget.propertyId)).valueOrNull ??
@@ -609,11 +606,13 @@ class _TransactionEntrySheetState
             month: Formatters.parsePeriodKey(_billingPeriod) ?? DateTime.now(),
           )
         : null;
-    final outstanding =
-        tenantDue != null && tenantDue.dueAmount > 0.5 ? tenantDue.dueAmount : null;
+    final outstanding = tenantDue != null && tenantDue.dueAmount > 0.5
+        ? tenantDue.dueAmount
+        : null;
     final enteredAmount = double.tryParse(_amount.text.trim()) ?? 0;
-    final remainingDue =
-        outstanding != null && enteredAmount > 0 ? outstanding - enteredAmount : null;
+    final remainingDue = outstanding != null && enteredAmount > 0
+        ? outstanding - enteredAmount
+        : null;
 
     final String amountHelper;
     if (_ebUsesMeterMath) {
@@ -664,9 +663,8 @@ class _TransactionEntrySheetState
                   IconButton(
                     icon: const Icon(Icons.close),
                     tooltip: 'Close',
-                    onPressed: _saving
-                        ? null
-                        : () => Navigator.pop(context, false),
+                    onPressed:
+                        _saving ? null : () => Navigator.pop(context, false),
                   ),
                 ],
               ),
@@ -723,32 +721,32 @@ class _TransactionEntrySheetState
                   ),
                 )
               else
-              Row(
-                children: <Widget>[
-                  Expanded(
-                    child: Text(
+                Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: <Widget>[
+                    Text(
                       'Category: ${_category.label}',
                       style: theme.textTheme.bodyMedium?.copyWith(
                         fontWeight: FontWeight.w600,
                       ),
                     ),
-                  ),
-                  SegmentedButton<TransactionCategory>(
-                    showSelectedIcon: false,
-                    segments: TransactionCategory.values
-                        .map(
-                          (category) => ButtonSegment<TransactionCategory>(
-                            value: category,
-                            label: Text(category.label),
-                          ),
-                        )
-                        .toList(growable: false),
-                    selected: <TransactionCategory>{_category},
-                    onSelectionChanged: (selection) =>
-                        setState(() => _category = selection.first),
-                  ),
-                ],
-              ),
+                    const SizedBox(height: 8),
+                    SegmentedButton<TransactionCategory>(
+                      showSelectedIcon: false,
+                      segments: TransactionCategory.values
+                          .map(
+                            (category) => ButtonSegment<TransactionCategory>(
+                              value: category,
+                              label: Text(category.label),
+                            ),
+                          )
+                          .toList(growable: false),
+                      selected: <TransactionCategory>{_category},
+                      onSelectionChanged: (selection) =>
+                          setState(() => _category = selection.first),
+                    ),
+                  ],
+                ),
               const SizedBox(height: 16),
               InputDecorator(
                 decoration: const InputDecoration(labelText: 'Property'),
@@ -783,8 +781,7 @@ class _TransactionEntrySheetState
               if (_type == TransactionType.PROPERTY_EXPENSE) ...<Widget>[
                 const SizedBox(height: 16),
                 DropdownButtonFormField<ExpenseCategory>(
-                  value:
-                      _expenseCategory ?? ExpenseCategory.MAINTENANCE,
+                  value: _expenseCategory ?? ExpenseCategory.MAINTENANCE,
                   decoration: const InputDecoration(
                     labelText: 'Expense category',
                     prefixIcon: Icon(Icons.category_outlined),
@@ -811,7 +808,8 @@ class _TransactionEntrySheetState
                 ),
                 textInputAction: TextInputAction.next,
                 decoration: InputDecoration(
-                  labelText: _ebUsesMeterMath ? 'Amount (calculated)' : 'Amount',
+                  labelText:
+                      _ebUsesMeterMath ? 'Amount (calculated)' : 'Amount',
                   prefixText: '₹ ',
                   helperText: amountHelper,
                   helperMaxLines: 2,
@@ -946,23 +944,27 @@ class _TransactionEntrySheetState
                   ),
                 if (_meterPhotoUrl == null) ...<Widget>[
                   const SizedBox(height: 10),
-                  OutlinedButton.icon(
-                    onPressed: _uploadingMeterPhoto || _saving
-                        ? null
-                        : _attachMeterPhoto,
-                    icon: _uploadingMeterPhoto
-                        ? const SizedBox(
+                  if (_uploadingMeterPhoto)
+                    const Padding(
+                      padding: EdgeInsets.symmetric(vertical: 8),
+                      child: Row(
+                        children: <Widget>[
+                          SizedBox(
                             width: 18,
                             height: 18,
                             child: CircularProgressIndicator(strokeWidth: 2),
-                          )
-                        : const Icon(Icons.camera_alt_outlined),
-                    label: Text(
-                      _uploadingMeterPhoto
-                          ? 'Uploading…'
-                          : 'Attach meter photo (optional)',
+                          ),
+                          SizedBox(width: 12),
+                          Text('Uploading…'),
+                        ],
+                      ),
+                    )
+                  else
+                    OutlinedButton.icon(
+                      onPressed: _saving ? null : _attachMeterPhoto,
+                      icon: const Icon(Icons.camera_alt_outlined),
+                      label: const Text('Attach meter photo (optional)'),
                     ),
-                  ),
                 ] else ...<Widget>[
                   const SizedBox(height: 10),
                   Row(
@@ -1076,9 +1078,8 @@ class _TransactionEntrySheetState
               const SizedBox(height: 12),
               if (_receiptUrl == null)
                 OutlinedButton.icon(
-                  onPressed: _uploadingReceipt || _saving
-                      ? null
-                      : _attachReceipt,
+                  onPressed:
+                      _uploadingReceipt || _saving ? null : _attachReceipt,
                   icon: _uploadingReceipt
                       ? const SizedBox(
                           width: 18,
@@ -1125,9 +1126,8 @@ class _TransactionEntrySheetState
                 children: <Widget>[
                   Expanded(
                     child: TextButton(
-                      onPressed: _saving
-                          ? null
-                          : () => Navigator.pop(context, false),
+                      onPressed:
+                          _saving ? null : () => Navigator.pop(context, false),
                       child: const Text('Cancel'),
                     ),
                   ),

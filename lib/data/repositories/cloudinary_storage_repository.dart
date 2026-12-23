@@ -77,7 +77,8 @@ class CloudinaryStorageRepository implements StorageRepository {
 
         throw AppException(
           'Failed to upload file. Please check your internet connection and try again.',
-          cause: 'Upload failed (${response.statusCode}): ${cloudMessage ?? body}',
+          cause:
+              'Upload failed (${response.statusCode}): ${cloudMessage ?? body}',
         );
       }
 
