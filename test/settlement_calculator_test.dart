@@ -34,6 +34,95 @@ void main() {
     });
   });
 
+
+  group('EbDetails.meterPhotoUrl persistence', () {
+    test('toJson includes meterPhotoUrl when set', () {
+      final details = EbDetails.calculate(
+        previousReading: 1000,
+        currentReading: 1050,
+        unitRate: 8,
+        meterPhotoUrl: 'https://example.com/photo.jpg',
+      );
+
+      expect(details.meterPhotoUrl, 'https://example.com/photo.jpg');
+
+      final json = details.toJson();
+      expect(json['meterPhotoUrl'], 'https://example.com/photo.jpg');
+    });
+
+    test('fromJson recovers meterPhotoUrl from JSON', () {
+      final details = EbDetails.fromJson({
+        'previousReading': 1000,
+        'currentReading': 1050,
+        'unitsConsumed': 50,
+        'unitRate': 8,
+        'amount': 400,
+        'meterPhotoUrl': 'https://example.com/photo.jpg',
+      });
+
+      expect(details.meterPhotoUrl, 'https://example.com/photo.jpg');
+    });
+
+    test('LedgerTransaction persists meterPhotoUrl from EbDetails', () {
+      final eb = EbDetails.calculate(
+        previousReading: 1000,
+        currentReading: 1050,
+        unitRate: 8,
+        meterPhotoUrl: 'https://example.com/electric-meter.jpg',
+      );
+
+      final txn = LedgerTransaction(
+        transactionId: 'tx-1',
+        propertyId: 'p1',
+        ownerId: 'u1',
+        tenantId: 't1',
+        tenantName: 'John Doe',
+        type: TransactionType.EB_BILL,
+        category: TransactionCategory.INCOME,
+        amount: 400,
+        meterPhotoUrl: 'https://example.com/electric-meter.jpg',
+        billingPeriod: '2026-01',
+        ebDetails: eb,
+        recordedAt: DateTime(2026, 1, 15),
+        createdBy: 'u1',
+        createdAt: DateTime(2026, 1, 15),
+      );
+
+      expect(txn.meterPhotoUrl, 'https://example.com/electric-meter.jpg');
+
+      final json = txn.toJson();
+      expect(json['ebDetails']['meterPhotoUrl'], 'https://example.com/electric-meter.jpg');
+      expect(json['meterPhotoUrl'], 'https://example.com/electric-meter.jpg');
+    });
+
+    test('LedgerTransaction fromJson recovers meterPhotoUrl from EbDetails', () {
+      final jsonData = {
+        'transactionId': 'tx-1',
+        'propertyId': 'p1',
+        'ownerId': 'u1',
+        'type': 'EB_BILL',
+        'category': 'INCOME',
+        'amount': 400,
+        'billingPeriod': '2026-01',
+        'ebDetails': {
+          'previousReading': 1000,
+          'currentReading': 1050,
+          'unitsConsumed': 50,
+          'unitRate': 8,
+          'amount': 400,
+          'meterPhotoUrl': 'https://example.com/electric-meter.jpg',
+        },
+        'recordedAt': DateTime(2026, 1, 15).toUtc(),
+        'createdBy': 'u1',
+        'createdAt': DateTime(2026, 1, 15).toUtc(),
+      };
+
+      final txn = LedgerTransaction.fromJson('tx-1', jsonData);
+
+      expect(txn.meterPhotoUrl, 'https://example.com/electric-meter.jpg');
+      expect(txn.ebDetails?.meterPhotoUrl, 'https://example.com/electric-meter.jpg');
+    });
+  });
   group('SettlementCalculator.calculate', () {
     final property = Property(
       propertyId: 'p1',

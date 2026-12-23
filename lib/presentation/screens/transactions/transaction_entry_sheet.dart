@@ -440,7 +440,7 @@ class _TransactionEntrySheetState
       expenseCategory: _type == TransactionType.PROPERTY_EXPENSE
           ? (_expenseCategory ?? ExpenseCategory.MAINTENANCE)
           : null,
-      meterPhotoUrl: _meterPhotoUrl,
+      meterPhotoUrl: eb?.meterPhotoUrl,
       notes: notes.isEmpty ? null : notes,
       receiptUrl: _receiptUrl,
       recordedAt: _recordedAt,
