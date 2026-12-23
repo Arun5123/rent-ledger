@@ -3,7 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:permission_handler/permission_handler.dart';
 
-export 'package:image_picker/image_picker.dart' show ImageSource, XFile;
+export 'package:image_picker/image_picker.dart' show ImagePicker, ImageSource, XFile;
 
 import '../errors/app_exception.dart';
 import '../theme/app_theme.dart';
