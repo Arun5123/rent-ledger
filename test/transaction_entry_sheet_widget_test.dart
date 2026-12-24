@@ -1,4 +1,7 @@
 import 'package:flutter/material.dart';
+import 'package:rentledger/domain/repositories/repositories.dart';
+import 'package:image_picker_platform_interface/image_picker_platform_interface.dart';
+import 'dart:typed_data';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:rentledger/core/theme/app_theme.dart';
@@ -437,4 +440,130 @@ void main() {
     // Verify waiver specific fields
     expect(find.textContaining('Waiver reason'), findsOneWidget);
   });
+
+
+testWidgets('Meter photo is only attached after user confirms', (tester) async {
+  final pickedBytes = Uint8List.fromList([1, 2, 3, 4]);
+
+  ImagePickerPlatform.instance = _FakeImagePickerPlatform(
+    pickedFile: XFile.fromData(pickedBytes, name: 'meter.jpg'),
+  );
+
+  // Override storage to return a URL without real upload.
+  final container = ProviderContainer(
+    overrides: [
+      currentUidProvider.overrideWithValue('u1'),
+      propertiesProvider.overrideWith((ref) => Stream.value([property])),
+      allTenantsProvider.overrideWith((ref) => Stream.value([tenant])),
+      propertyTenantsProvider('p1').overrideWith((ref) => Stream.value([tenant])),
+      propertyTransactionsProvider('p1').overrideWith((ref) => Stream.value([])),
+      allTransactionsProvider.overrideWith((ref) => Stream.value([])),
+      isOnlineProvider.overrideWith((ref) => Stream.value(true)),
+      recentLedgersProvider.overrideWith((ref) => Stream.value([])),
+      storageRepositoryProvider.overrideWithValue(_FakeStorageRepository()),
+    ],
+  );
+
+  await tester.pumpWidget(
+    UncontrolledProviderScope(
+      container: container,
+      child: MaterialApp(
+        theme: AppTheme.light(),
+        home: Builder(
+          builder: (context) {
+            return Scaffold(
+              body: Center(
+                child: ElevatedButton(
+                  onPressed: () => showTransactionEntrySheet(
+                    context,
+                    propertyId: 'p1',
+                  ),
+                  child: const Text('Open Sheet'),
+                ),
+              ),
+            );
+          },
+        ),
+      ),
+    ),
+  );
+
+  await tester.pumpAndSettle();
+  await tester.tap(find.text('Open Sheet'));
+  await tester.pumpAndSettle();
+
+  expect(find.text('New entry'), findsOneWidget);
+
+  // Switch type to Electricity to reveal the EB + meter photo section.
+  await tester.tap(find.text('Electricity'));
+  await tester.pumpAndSettle();
+
+  expect(find.text('Previous reading'), findsOneWidget);
+  expect(find.text('Attach meter photo (optional)'), findsOneWidget);
+
+  // Tap attach -> source sheet opens; choose gallery.
+  await tester.drag(
+    find.byType(SingleChildScrollView),
+    const Offset(0, -700),
+  );
+  await tester.pumpAndSettle();
+  await tester.tap(find.text('Attach meter photo (optional)'));
+  await tester.pumpAndSettle();
+  await tester.tap(find.text('Choose meter photo from gallery'));
+  await tester.pumpAndSettle();
+
+  // Confirmation dialog appears.
+  expect(find.text('Confirm'), findsOneWidget);
+  expect(
+    find.text('Are you sure you want to attach a meter photo?'),
+    findsOneWidget,
+  );
+
+  // Dismiss with No -> photo must NOT be attached.
+  await tester.tap(find.text('No'));
+  await tester.pumpAndSettle();
+
+  expect(find.text('Attach meter photo (optional)'), findsOneWidget);
+  expect(find.text('Meter photo attached'), findsNothing);
+
+  // Tap attach again and confirm Yes.
+  await tester.tap(find.text('Attach meter photo (optional)'));
+  await tester.pumpAndSettle();
+  await tester.tap(find.text('Choose meter photo from gallery'));
+  await tester.pumpAndSettle();
+  await tester.tap(find.text('Yes'));
+  await tester.pumpAndSettle();
+
+  // Photo URL is set only after confirmation.
+  expect(find.text('Meter photo attached (optional)'), findsOneWidget);
+});
+
 }
+class _FakeImagePickerPlatform extends ImagePickerPlatform {
+  _FakeImagePickerPlatform({this.pickedFile});
+
+  final XFile? pickedFile;
+
+  @override
+  Future<XFile?> getImageFromSource({
+    required ImageSource source,
+    ImagePickerOptions options = const ImagePickerOptions(),
+  }) async {
+    return pickedFile;
+  }
+}
+
+class _FakeStorageRepository implements StorageRepository {
+  @override
+  Future<String> uploadBytes({
+    required String path,
+    required Uint8List bytes,
+    String contentType = 'application/octet-stream',
+  }) async {
+    return 'https://example.com/meter-photo.jpg';
+  }
+
+  @override
+  Future<bool> deleteBytes({required String url}) async => true;
+}
+
