@@ -1350,6 +1350,26 @@ class _TenantExitWizardScreenState
     );
     if (picked == null || !mounted) return;
 
+    // Show confirmation dialog before uploading
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Confirm'),
+        content: const Text('Are you sure you want to attach a meter photo?'),
+        actions: <Widget>[
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(false),
+            child: const Text('No'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(true),
+            child: const Text('Yes'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+
     final uid = ref.read(currentUidProvider);
     if (uid == null) {
       _showSnack('You are not signed in.');
