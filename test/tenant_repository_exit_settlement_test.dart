@@ -495,6 +495,126 @@ void main() {
     });
   });
 
+  test('persists painting, cleaning, and repairs deductions in exit details', () async {
+    // Arrange: active tenant and occupied property
+    await seedTenant(testTenant);
+    await seedProperty(testProperty);
+
+    final details = TenantExitDetails(
+      exitedAt: DateTime(2026, 3, 15),
+      advanceDeposit: 20000,
+      pendingRent: 5000,
+      pendingMaintenance: 500,
+      pendingEb: 400,
+      pendingOther: 0,
+      deductions: const <Deduction>[
+        Deduction(label: 'Painting & whitewashing', amount: 3000),
+        Deduction(label: 'House deep cleaning', amount: 2500),
+        Deduction(label: 'Plumbing repairs', amount: 1200),
+      ],
+      depositRefunded: 0,
+      amountDueFromTenant: 12200,
+      amountPaidByTenant: 0,
+      handoverChecklist: <String>[],
+    );
+
+    // Act
+    await repository.settleExit(
+      uid: testUid,
+      property: testProperty,
+      tenant: testTenant,
+      details: details,
+    );
+
+    // Assert: deductions are stored in exit details
+    final tenant = await readTenant(testTenant.propertyId, testTenant.tenantId);
+    expect(tenant, isNotNull);
+    expect(tenant!.status, TenantStatus.EXITED);
+    final exit = tenant.exitDetails;
+    expect(exit, isNotNull);
+    expect(exit!.deductions.length, 3);
+    expect(
+      exit.deductions.map((d) => d.label).toList(),
+      containsAll(<String>[
+        'Painting & whitewashing',
+        'House deep cleaning',
+        'Plumbing repairs',
+      ]),
+    );
+    expect(exit.deductions.firstWhere((d) => d.label == 'Painting & whitewashing').amount, 3000);
+    expect(exit.deductions.firstWhere((d) => d.label == 'House deep cleaning').amount, 2500);
+    expect(exit.deductions.firstWhere((d) => d.label == 'Plumbing repairs').amount, 1200);
+    expect(exit.totalDeductions, 6700);
+    expect(exit.amountDueFromTenant, 12200);
+    expect(exit.netSettlement, 7400);
+  });
+
+  test('settles exit with deductions fully refunded and partial payment accumulates correctly', () async {
+    // Arrange: active tenant and occupied property
+    await seedTenant(testTenant);
+    await seedProperty(testProperty);
+
+    final details = TenantExitDetails(
+      exitedAt: DateTime(2026, 3, 15),
+      advanceDeposit: 20000,
+      pendingRent: 0,
+      pendingMaintenance: 0,
+      pendingEb: 0,
+      pendingOther: 0,
+      deductions: const <Deduction>[
+        Deduction(label: 'Painting & whitewashing', amount: 5000),
+        Deduction(label: 'Deep cleaning', amount: 1500),
+      ],
+      depositRefunded: 0,
+      amountDueFromTenant: 6500,
+      amountPaidByTenant: 0,
+      handoverChecklist: <String>[],
+    );
+
+    // Act
+    await repository.settleExit(
+      uid: testUid,
+      property: testProperty,
+      tenant: testTenant,
+      details: details,
+    );
+
+    // Assert: exit settled with deductions
+    final tenant = await readTenant(testTenant.propertyId, testTenant.tenantId);
+    expect(tenant!.status, TenantStatus.EXITED);
+    expect(tenant.exitDetails!.totalDeductions, 6500);
+    expect(tenant.exitDetails!.amountDueFromTenant, 6500);
+    expect(tenant.exitDetails!.netSettlement, 13500);
+
+    // Then: record partial payment toward outstanding dues (accumulates)
+    await repository.recordPostExitSettlement(
+      uid: testUid,
+      tenant: tenant,
+      amountPaid: 3000,
+      paymentMethod: PaymentMethod.UPI,
+    );
+    final tenantAfterFirstPayment = await readTenant(
+      testTenant.propertyId,
+      testTenant.tenantId,
+    );
+    expect(tenantAfterFirstPayment!.exitDetails!.amountPaidByTenant, 3000);
+    expect(tenantAfterFirstPayment.exitDetails!.amountDueFromTenant, 3500);
+
+    // Then: record another partial payment
+    await repository.recordPostExitSettlement(
+      uid: testUid,
+      tenant: tenantAfterFirstPayment,
+      amountPaid: 3500,
+      paymentMethod: PaymentMethod.CASH,
+    );
+    final tenantAfterSecondPayment = await readTenant(
+      testTenant.propertyId,
+      testTenant.tenantId,
+    );
+    expect(tenantAfterSecondPayment!.exitDetails!.amountPaidByTenant, 6500);
+    expect(tenantAfterSecondPayment.exitDetails!.amountDueFromTenant, 0);
+  });
+
   group('recordPostExitSettlement', () {
     test('records payment received from exited tenant and updates remaining due', () async {
       // Arrange: exited tenant with outstanding dues
