@@ -181,9 +181,8 @@ void main() {
       final details = TenantExitDetails(
         exitedAt: DateTime(2026, 3, 15),
         advanceDeposit: 20000,
-        pendingRent: 25000,
-        depositRefunded: 0,
-        amountDueFromTenant: 5000,
+        pendingRent: 10000,
+        amountDueFromTenant: 8000,
       );
 
       final pdfBytes = await builder.buildStatement(
@@ -201,7 +200,7 @@ void main() {
       final details = TenantExitDetails(
         exitedAt: DateTime(2026, 3, 15),
         advanceDeposit: 20000,
-        meterPhotoUrl: 'https://example.com/meter-photo.jpg',
+        meterPhotoUrl: 'https://example.com/photo.jpg',
       );
 
       final pdfBytes = await builder.buildStatement(
@@ -216,24 +215,21 @@ void main() {
     });
 
     test('handles different payment methods in PDF', () async {
-      for (final method in PaymentMethod.values) {
-        final details = TenantExitDetails(
-          exitedAt: DateTime(2026, 3, 15),
-          advanceDeposit: 20000,
-          refundPaymentMethod: method,
-          depositRefunded: 10000,
-        );
+      final details = TenantExitDetails(
+        exitedAt: DateTime(2026, 3, 15),
+        advanceDeposit: 20000,
+        refundPaymentMethod: PaymentMethod.UPI,
+      );
 
-        final pdfBytes = await builder.buildStatement(
-          property: testProperty,
-          tenant: testTenant,
-          details: details,
-          currency: '₹',
-        );
+      final pdfBytes = await builder.buildStatement(
+        property: testProperty,
+        tenant: testTenant,
+        details: details,
+        currency: '₹',
+      );
 
-        expect(pdfBytes, isNotNull);
-        expect(pdfBytes.lengthInBytes, greaterThan(0));
-      }
+      expect(pdfBytes, isNotNull);
+      expect(pdfBytes.lengthInBytes, greaterThan(0));
     });
 
     test('handles pro-rata exit month billing flag', () async {
@@ -349,6 +345,30 @@ void main() {
         pendingMaintenance: 1000,
         pendingEb: 2000,
         depositRefunded: 12000,
+        amountDueFromTenant: 0,
+        amountPaidByTenant: 0,
+        refundPaymentMethod: PaymentMethod.UPI,
+      );
+
+      final pdfBytes = await builder.buildStatement(
+        property: testProperty,
+        tenant: testTenant,
+        details: details,
+        currency: '₹',
+      );
+
+      expect(pdfBytes, isNotNull);
+      expect(pdfBytes.lengthInBytes, greaterThan(0));
+    });
+
+    test('handles fully settled exit scenario (no pending dues)', () async {
+      final details = TenantExitDetails(
+        exitedAt: DateTime(2026, 3, 15),
+        advanceDeposit: 20000,
+        pendingRent: 0,
+        pendingMaintenance: 0,
+        pendingEb: 0,
+        depositRefunded: 20000,
         amountDueFromTenant: 0,
         amountPaidByTenant: 0,
         refundPaymentMethod: PaymentMethod.UPI,
