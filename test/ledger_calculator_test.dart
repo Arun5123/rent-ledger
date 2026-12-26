@@ -649,5 +649,111 @@ void main() {
       // Both payments should clear both months
       expect(due, isNull);
     });
+
+    test('buildDashboard excludes archived properties from totals', () {
+      final archivedProperty = Property(
+        propertyId: 'p_archived',
+        propertyName: 'Archived Flat',
+        address: '100 Old St',
+        city: 'Mumbai',
+        currentStatus: PropertyStatus.VACANT,
+        baseRent: 20000,
+        baseMaintenance: 1500,
+        isArchived: true,
+        createdAt: DateTime(2025, 1, 1),
+        updatedAt: DateTime(2025, 6, 1),
+      );
+
+      final activeProperty = Property(
+        propertyId: 'p1',  // Match activeTenant's propertyId
+        propertyName: 'Active Flat',
+        address: '200 New St',
+        city: 'Chennai',
+        currentStatus: PropertyStatus.OCCUPIED,
+        baseRent: 15000,
+        baseMaintenance: 1000,
+        createdAt: now,
+        updatedAt: now,
+      );
+
+      final dashboard = LedgerCalculator.buildDashboard(
+        properties: [activeProperty, archivedProperty],
+        tenants: [activeTenant],
+        transactions: const [],
+        now: now,
+      );
+
+      // Archived property should not be counted
+      expect(dashboard.totalProperties, 1);
+      expect(dashboard.occupiedCount, 1);
+      expect(dashboard.vacantCount, 0);
+      expect(dashboard.maintenanceCount, 0);
+    });
+
+    test('buildDashboard pending dues excludes tenants on archived properties', () {
+      final activeProperty = Property(
+        propertyId: 'p_active',
+        propertyName: 'Active Flat',
+        address: '200 New St',
+        city: 'Chennai',
+        currentStatus: PropertyStatus.OCCUPIED,
+        baseRent: 15000,
+        baseMaintenance: 1000,
+        createdAt: now,
+        updatedAt: now,
+      );
+
+      final archivedProperty = Property(
+        propertyId: 'p_archived2',
+        propertyName: 'Archived House',
+        address: '300 Old St',
+        city: 'Bangalore',
+        currentStatus: PropertyStatus.OCCUPIED,
+        baseRent: 25000,
+        baseMaintenance: 2000,
+        isArchived: true,
+        createdAt: DateTime(2025, 3, 1),
+        updatedAt: DateTime(2025, 7, 1),
+      );
+
+      // Tenant on active property
+      final tenantOnActive = Tenant(
+        tenantId: 't_active',
+        propertyId: 'p_active',
+        ownerId: 'u1',
+        name: 'Active Tenant',
+        phone: '9876543212',
+        leaseStartDate: DateTime(2026, 10, 1),
+        status: TenantStatus.ACTIVE,
+        createdAt: now,
+        updatedAt: now,
+      );
+
+      // Tenant on archived property - should be excluded from dues
+      final tenantOnArchived = Tenant(
+        tenantId: 't_archived',
+        propertyId: 'p_archived2',
+        ownerId: 'u1',
+        name: 'Archived Tenant',
+        phone: '9876543211',
+        leaseStartDate: DateTime(2025, 4, 1),
+        status: TenantStatus.ACTIVE,
+        createdAt: DateTime(2025, 4, 1),
+        updatedAt: DateTime(2025, 4, 1),
+      );
+
+      final dashboard = LedgerCalculator.buildDashboard(
+        properties: [activeProperty, archivedProperty],
+        tenants: [tenantOnActive, tenantOnArchived],
+        transactions: const [],
+        now: now,
+      );
+
+      // Only tenant on non-archived property should have dues
+      expect(dashboard.pendingDues, 16000.0);
+      expect(dashboard.pendingTenantCount, 1);
+      expect(dashboard.activeTenantCount, 2);
+    });
+
   });
 }
