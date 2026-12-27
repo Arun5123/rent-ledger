@@ -302,17 +302,17 @@ class FirestoreTenantRepository implements TenantRepository {
           );
           ExitSettlementValidator.validateExit(details);
 
-          transaction.update(tenantRef, <String, dynamic>{
-            'status': TenantStatus.EXITED.name,
-            'exitDetails': details.toJson(),
-            'updatedAt': FieldValue.serverTimestamp(),
-          });
-
           // Only mark the property VACANT when no active tenants remain.
           final remainingActive = await _collection(uid, property.propertyId)
               .where('status', isEqualTo: TenantStatus.ACTIVE.name)
               .where('tenantId', isNotEqualTo: tenant.tenantId)
               .get();
+
+          transaction.update(tenantRef, <String, dynamic>{
+            'status': TenantStatus.EXITED.name,
+            'exitDetails': details.toJson(),
+            'updatedAt': FieldValue.serverTimestamp(),
+          });
           final propertyPatch = <String, dynamic>{
             'currentStatus': remainingActive.docs.isEmpty
                 ? PropertyStatus.VACANT.name
