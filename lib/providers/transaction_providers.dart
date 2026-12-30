@@ -67,6 +67,10 @@ class LedgerFilterNotifier extends Notifier<LedgerFilter> {
       ? state.clearProperty()
       : state.copyWith(propertyId: propertyId);
 
+  void setTenant(String? tenantId) => state = tenantId == null
+      ? state.clearTenant()
+      : state.copyWith(tenantId: tenantId);
+
   void setTypes(Set<TransactionType> types) =>
       state = state.copyWith(types: types);
 

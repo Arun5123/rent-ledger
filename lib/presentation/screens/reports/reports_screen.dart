@@ -12,6 +12,7 @@ import '../../../domain/models/report.dart';
 import '../../../providers/app_providers.dart';
 import '../../../providers/property_providers.dart';
 import '../../../providers/transaction_providers.dart';
+import '../../../providers/tenant_providers.dart';
 
 /// Reports & exports: filter the ledger, review the roll-up, rebuild a month
 /// and export a PDF / Excel / CSV statement.
@@ -543,6 +544,28 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
                 ),
               ],
               onChanged: notifier.setProperty,
+            ),
+            const SizedBox(height: 4),
+            DropdownButtonFormField<String?>(
+              isExpanded: true,
+              value: filter.tenantId,
+              decoration: const InputDecoration(labelText: 'Tenant'),
+              items: <DropdownMenuItem<String?>>[
+                const DropdownMenuItem<String?>(
+                  value: null,
+                  child: Text('All tenants'),
+                ),
+                ...ref.watch(allTenantsProvider).valueOrNull?.map(
+                  (tenant) => DropdownMenuItem<String?>(
+                    value: tenant.tenantId,
+                    child: Text(
+                      tenant.name ?? 'Unknown',
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                ) ?? const <DropdownMenuItem<String?>>[],
+              ],
+              onChanged: notifier.setTenant,
             ),
             const SizedBox(height: 12),
             Wrap(

@@ -74,6 +74,16 @@ class LedgerFilter {
         search: search,
       );
 
+  LedgerFilter clearTenant() => LedgerFilter(
+        from: from,
+        to: to,
+        propertyId: propertyId,
+        types: types,
+        category: category,
+        paymentMethod: paymentMethod,
+        search: search,
+      );
+
   LedgerFilter clearCategory() => LedgerFilter(
         from: from,
         to: to,
