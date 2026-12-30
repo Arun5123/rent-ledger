@@ -351,6 +351,8 @@ class FirestoreTenantRepository implements TenantRepository {
               recordedAt: details.exitedAt,
               createdBy: uid,
               createdAt: DateTime.now(),
+              periodStart: Formatters.monthStart(details.exitedAt),
+              periodEnd: Formatters.monthEnd(details.exitedAt),
             );
             transaction.set(refundRef, refund.toJson());
           }
@@ -371,6 +373,8 @@ class FirestoreTenantRepository implements TenantRepository {
               recordedAt: details.exitedAt,
               createdBy: uid,
               createdAt: DateTime.now(),
+              periodStart: Formatters.monthStart(details.exitedAt),
+              periodEnd: Formatters.monthEnd(details.exitedAt),
             );
             transaction.set(paymentRef, payment.toJson());
           }
