@@ -276,6 +276,9 @@ void main() {
       expect(paymentTxns.first.category, TransactionCategory.INCOME);
       expect(paymentTxns.first.amount, 5000);
       expect(paymentTxns.first.paymentMethod, PaymentMethod.UPI);
+      // Regression: verify periodStart and periodEnd are set (non-null month boundaries)
+      expect(paymentTxns.first.periodStart, isNotNull);
+      expect(paymentTxns.first.periodEnd, isNotNull);
     });
 
     test('throws AppException when tenant document does not exist', () async {

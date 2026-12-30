@@ -284,5 +284,66 @@ void main() {
         expect(txn.notes, 'Security deposit refund');
       }
     });
+
+    test('records security deposit refund transaction with periodStart/periodEnd set', () async {
+      // Arrange: tenant with exit details
+      final tenant = tenantWithExit(depositRefunded: 0);
+      await seedTenant(tenant);
+
+      // Act: first refund
+      await repository.recordSecurityDepositRefund(
+        uid: testUid,
+        tenant: tenant,
+        refundAmount: 3000,
+        paymentMethod: PaymentMethod.UPI,
+        transactionRef: 'TXN123',
+      );
+
+      // Assert: exit details updated
+      final exit = await readExitDetails(tenant);
+      expect(exit, isNotNull);
+      expect(exit!.depositRefunded, 3000);
+      expect(exit.refundPaymentMethod, PaymentMethod.UPI);
+      expect(exit.refundTransactionRef, 'TXN123');
+
+      // Assert: ADVANCE_REFUND transaction with period boundaries
+      final txns = await readTransactions(tenant.propertyId);
+      expect(txns.length, 1);
+      final refundTxn = txns.first;
+      expect(refundTxn.type, TransactionType.ADVANCE_REFUND);
+      expect(refundTxn.category, TransactionCategory.EXPENSE);
+      expect(refundTxn.amount, 3000);
+      expect(refundTxn.paymentMethod, PaymentMethod.UPI);
+      expect(refundTxn.notes, 'Security deposit refund (Ref: TXN123)');
+      // Regression: verify periodStart and periodEnd are set (non-null month boundaries)
+      expect(refundTxn.periodStart, isNotNull);
+      expect(refundTxn.periodEnd, isNotNull);
+
+      // Act: second refund
+      await repository.recordSecurityDepositRefund(
+        uid: testUid,
+        tenant: tenant,
+        refundAmount: 2000,
+        paymentMethod: PaymentMethod.BANK_TRANSFER,
+        transactionRef: 'TXN456',
+      );
+
+      // Assert: accumulated refund
+      final exit2 = await readExitDetails(tenant);
+      expect(exit2, isNotNull);
+      expect(exit2!.depositRefunded, 5000);
+
+      // Assert: second transaction with period boundaries
+      final txns2 = await readTransactions(tenant.propertyId);
+      expect(txns2.length, 2);
+      final secondTxn = txns2.last;
+      expect(secondTxn.type, TransactionType.ADVANCE_REFUND);
+      expect(secondTxn.amount, 2000);
+      expect(secondTxn.paymentMethod, PaymentMethod.BANK_TRANSFER);
+      expect(secondTxn.notes, 'Security deposit refund (Ref: TXN456)');
+      // Regression: verify periodStart and periodEnd are set (non-null month boundaries)
+      expect(secondTxn.periodStart, isNotNull);
+      expect(secondTxn.periodEnd, isNotNull);
+    });
   });
 }
