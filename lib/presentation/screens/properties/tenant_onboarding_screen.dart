@@ -665,6 +665,8 @@ class _TenantOnboardingScreenState
             recordedAt: now,
             createdBy: uid,
             createdAt: now,
+            periodStart: Formatters.monthStart(now),
+            periodEnd: Formatters.monthEnd(now),
           )
         : null;
 

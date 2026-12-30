@@ -461,6 +461,8 @@ class _TransactionEntrySheetState
       recordedAt: _recordedAt,
       createdBy: createdBy,
       createdAt: existing?.createdAt ?? DateTime.now(),
+      periodStart: Formatters.monthStart(_recordedAt),
+      periodEnd: Formatters.monthEnd(_recordedAt),
     );
   }
 

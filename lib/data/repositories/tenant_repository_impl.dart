@@ -4,6 +4,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 
 import '../../core/constants/firestore_paths.dart';
 import '../../core/errors/app_exception.dart';
+import '../../core/utils/formatters.dart';
 import '../../domain/models/enums.dart';
 import '../../domain/models/ledger_transaction.dart';
 import '../../domain/models/property.dart';
@@ -442,6 +443,8 @@ class FirestoreTenantRepository implements TenantRepository {
             recordedAt: now,
             createdBy: uid,
             createdAt: now,
+            periodStart: Formatters.monthStart(now),
+            periodEnd: Formatters.monthEnd(now),
           );
           transaction.update(tenantRef, <String, dynamic>{
             'exitDetails': updatedExit.toJson(),
@@ -494,6 +497,8 @@ class FirestoreTenantRepository implements TenantRepository {
       recordedAt: now,
       createdBy: uid,
       createdAt: now,
+      periodStart: Formatters.monthStart(now),
+      periodEnd: Formatters.monthEnd(now),
     );
 
     try {

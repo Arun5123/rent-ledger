@@ -115,6 +115,8 @@ class LedgerTransaction {
     required this.amount,
     this.paymentMethod = PaymentMethod.CASH,
     required this.billingPeriod,
+    this.periodStart,
+    this.periodEnd,
     this.ebDetails,
     this.expenseCategory,
     this.meterPhotoUrl,
@@ -145,6 +147,12 @@ class LedgerTransaction {
 
   /// `YYYY-MM` the payment belongs to (not necessarily when it was recorded).
   final String billingPeriod;
+
+  /// Inclusive start of the billing period this entry covers (month boundary).
+  final DateTime? periodStart;
+
+  /// Inclusive end of the billing period this entry covers (month boundary).
+  final DateTime? periodEnd;
 
   final EbDetails? ebDetails;
   final ExpenseCategory? expenseCategory;
@@ -203,6 +211,8 @@ class LedgerTransaction {
         '${recorded.year.toString().padLeft(4, '0')}-'
         '${recorded.month.toString().padLeft(2, '0')}',
       ),
+      periodStart: JsonUtils.toDateTime(json['periodStart']),
+      periodEnd: JsonUtils.toDateTime(json['periodEnd']),
       ebDetails: ebJson == null ? null : EbDetails.fromJson(ebJson),
       expenseCategory: json['expenseCategory'] == null
           ? null
@@ -239,6 +249,8 @@ class LedgerTransaction {
         'amount': JsonUtils.money(amount),
         'paymentMethod': paymentMethod.name,
         'billingPeriod': billingPeriod,
+        'periodStart': JsonUtils.fromDateTime(periodStart),
+        'periodEnd': JsonUtils.fromDateTime(periodEnd),
         'ebDetails': ebDetails?.toJson(),
         'expenseCategory': expenseCategory?.name,
         'meterPhotoUrl': meterPhotoUrl ?? ebDetails?.meterPhotoUrl,
@@ -261,6 +273,8 @@ class LedgerTransaction {
     double? amount,
     PaymentMethod? paymentMethod,
     String? billingPeriod,
+    DateTime? periodStart,
+    DateTime? periodEnd,
     EbDetails? ebDetails,
     ExpenseCategory? expenseCategory,
     bool clearExpenseCategory = false,
@@ -281,6 +295,8 @@ class LedgerTransaction {
         amount: amount ?? this.amount,
         paymentMethod: paymentMethod ?? this.paymentMethod,
         billingPeriod: billingPeriod ?? this.billingPeriod,
+        periodStart: periodStart ?? this.periodStart,
+        periodEnd: periodEnd ?? this.periodEnd,
         ebDetails: ebDetails ?? this.ebDetails,
         expenseCategory: clearExpenseCategory
             ? null
