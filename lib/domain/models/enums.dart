@@ -190,3 +190,15 @@ enum ExportFormat {
         ExportFormat.CSV => 'csv',
       };
 }
+
+enum TransactionFrequency {
+  MONTHLY,
+  QUARTERLY,
+  YEARLY;
+
+  String get label => switch (this) {
+        TransactionFrequency.MONTHLY => 'Monthly',
+        TransactionFrequency.QUARTERLY => 'Quarterly',
+        TransactionFrequency.YEARLY => 'Yearly',
+      };
+}
