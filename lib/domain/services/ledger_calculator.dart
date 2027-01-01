@@ -71,25 +71,30 @@ abstract final class LedgerCalculator {
         .where((p) => p.currentStatus == PropertyStatus.UNDER_MAINTENANCE)
         .length;
 
-    // Calculate expected rent for occupied units (rent + maintenance)
-    // Only for properties that have an active tenant.
-    final occupiedPropertyIds = visible
-        .where((p) => p.currentStatus == PropertyStatus.OCCUPIED)
-        .map((p) => p.propertyId)
-        .toSet();
-    final activeTenantPropertyIds = activeTenants.map((t) => t.propertyId).toSet();
-    final propertiesWithActiveTenant = occupiedPropertyIds
-        .intersection(activeTenantPropertyIds);
-    
+    // Calculate expected rent for units with active tenants whose lease has started.
+    // This aligns with DueCalculator.forActiveTenants which calculates dues for ALL
+    // active tenants regardless of property status, so expectedRentForOccupiedUnits
+    // and pendingDues are consistent. Only includes tenants whose lease has started
+    // by the reference month.
     var expectedRentForOccupiedUnits = 0.0;
-    for (final propertyId in propertiesWithActiveTenant) {
-      final property = visible.firstWhere((p) => p.propertyId == propertyId);
-      final tenant = activeTenants.firstWhere((t) => t.propertyId == propertyId);
-      
+    final refMonthStart = Formatters.monthStart(now);
+    for (final tenant in activeTenants) {
       // Check if tenant's lease has started by this month
       final leaseStartMonth = Formatters.monthStart(tenant.leaseStartDate);
-      final refMonthStart = Formatters.monthStart(now);
       if (leaseStartMonth.isAfter(refMonthStart)) continue;
+      
+      // Find the property for this tenant
+      final property = visible.firstWhere(
+        (p) => p.propertyId == tenant.propertyId,
+        orElse: () => Property(
+          propertyId: tenant.propertyId,
+          propertyName: 'Property',
+          address: '',
+          city: '',
+          createdAt: now,
+          updatedAt: now,
+        ),
+      );
       
       // Use tenant's effective rent (considering overrides/revisions) + maintenance
       final hasRevisions = tenant.rentRevisions.isNotEmpty;
@@ -114,7 +119,6 @@ abstract final class LedgerCalculator {
       expectedRentForOccupiedUnits += rent + maintenance;
     }
     expectedRentForOccupiedUnits = JsonUtils.money(expectedRentForOccupiedUnits);
-
     return DashboardMetrics(
       totalProperties: visible.length,
       occupiedCount: occupied,

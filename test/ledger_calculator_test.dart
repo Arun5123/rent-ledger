@@ -186,7 +186,19 @@ void main() {
         month: now,
       );
 
+      // Fully paid months produce no pending due.
       expect(due, isNull);
+
+      final dashboard = LedgerCalculator.buildDashboard(
+        properties: [property],
+        tenants: [activeTenant],
+        transactions: [rentPayment, maintenancePayment],
+        now: now,
+      );
+
+      expect(dashboard.pendingDues, 0.0);
+      expect(dashboard.pendingTenantCount, 0);
+      expect(dashboard.duesByTenant.isEmpty, isTrue);
     });
 
     test('late payment applied to oldest month clears previous month', () {
@@ -231,6 +243,17 @@ void main() {
       expect(due.paidAmount, 16000.0);
       expect(due.dueAmount, 16000.0);
       expect(due.duePeriods, <String>['2026-10']);
+
+      final dashboard = LedgerCalculator.buildDashboard(
+        properties: [property],
+        tenants: [tenantWithDues],
+        transactions: [payment],
+        now: now,
+      );
+
+      expect(dashboard.pendingDues, 16000.0);
+      expect(dashboard.pendingTenantCount, 1);
+      expect(dashboard.duesByTenant.length, 1);
     });
 
     test('clears a past month when billing period matches unpaid month', () {
@@ -271,12 +294,14 @@ void main() {
 
       // September should be cleared, October has 16000 remaining
       expect(due, isNotNull);
-      expect(due!.dueAmount, 16000.0);
+      expect(due!.expectedAmount, 32000.0);
+      expect(due.paidAmount, 16000.0);
+      expect(due.dueAmount, 16000.0);
       expect(due.duePeriods, <String>['2026-10']);
     });
 
     test('aggregates dues across all unpaid months', () {
-      // Tenant owes September (16000) and October (16000)
+      // Tenant owes September (16000) and October (16000) - no payments
       final tenantWithDues = Tenant(
         tenantId: 't1',
         propertyId: 'p1',
@@ -289,39 +314,23 @@ void main() {
         updatedAt: now,
       );
 
-      // Small partial payment of 5000
-      final payment = LedgerTransaction(
-        transactionId: 'tx_1',
-        propertyId: 'p1',
-        ownerId: 'u1',
-        tenantId: 't1',
-        type: TransactionType.RENT_PAYMENT,
-        category: TransactionCategory.INCOME,
-        amount: 5000,
-        billingPeriod: '2026-10',
-        recordedAt: DateTime(2026, 10, 5),
-        createdBy: 'u1',
-        createdAt: now,
-      );
-
       final due = LedgerCalculator.dueForTenant(
         tenant: tenantWithDues,
         property: property,
-        transactions: [payment],
+        transactions: const [],
         month: now,
       );
 
-      // Both months still have dues: Sept 16000, Oct 11000 = 27000 total
       expect(due, isNotNull);
       expect(due!.expectedAmount, 32000.0);
-      expect(due.paidAmount, 5000.0);
-      expect(due.dueAmount, 27000.0);
+      expect(due.paidAmount, 0.0);
+      expect(due.dueAmount, 32000.0);
       expect(due.duePeriods, <String>['2026-09', '2026-10']);
     });
 
     test('future lease tenant has no dues for current month', () {
       final futureTenant = Tenant(
-        tenantId: 't2',
+        tenantId: 't_future',
         propertyId: 'p1',
         ownerId: 'u1',
         name: 'Future Tenant',
@@ -364,13 +373,25 @@ void main() {
         month: now,
       );
 
+      // No pending due - payment exceeded expected amount
       expect(due, isNull);
+
+      final dashboard = LedgerCalculator.buildDashboard(
+        properties: [property],
+        tenants: [activeTenant],
+        transactions: [overpayment],
+        now: now,
+      );
+
+      expect(dashboard.pendingDues, 0.0);
+      expect(dashboard.pendingTenantCount, 0);
     });
 
     test('late payment after due date still counts as on-time if within month', () {
-      // Payment on 28th for current month
-      final payment = LedgerTransaction(
-        transactionId: 'tx1',
+      // Due date is October 1st (15000 rent + 1000 maintenance = 16000)
+      // Tenant pays on October 15th (after due date but within current month)
+      final latePayment = LedgerTransaction(
+        transactionId: 'tx_late',
         propertyId: 'p1',
         ownerId: 'u1',
         tenantId: 't1',
@@ -378,7 +399,7 @@ void main() {
         category: TransactionCategory.INCOME,
         amount: 16000,
         billingPeriod: '2026-10',
-        recordedAt: DateTime(2026, 10, 28),
+        recordedAt: DateTime(2026, 10, 15), // 15 days late
         createdBy: 'u1',
         createdAt: now,
       );
@@ -386,16 +407,50 @@ void main() {
       final due = LedgerCalculator.dueForTenant(
         tenant: activeTenant,
         property: property,
-        transactions: [payment],
+        transactions: [latePayment],
         month: now,
       );
 
+      // Payment within billing period counts as on-time
       expect(due, isNull);
     });
 
-    test('partial payment leaves pending due', () {
-      final payment = LedgerTransaction(
-        transactionId: 'tx1',
+    test('late partial payment after due date still counts as on-time if within month', () {
+      // Due date is October 1st (15000 rent + 1000 maintenance = 16000)
+      // Tenant pays 8000 on October 15th (after due date but within current month)
+      // This should be treated the same as an on-time partial payment
+      final latePartialPayment = LedgerTransaction(
+        transactionId: 'tx_late_partial',
+        propertyId: 'p1',
+        ownerId: 'u1',
+        tenantId: 't1',
+        type: TransactionType.RENT_PAYMENT,
+        category: TransactionCategory.INCOME,
+        amount: 8000,
+        billingPeriod: '2026-10',
+        recordedAt: DateTime(2026, 10, 15), // 15 days late
+        createdBy: 'u1',
+        createdAt: now,
+      );
+
+      final due = LedgerCalculator.dueForTenant(
+        tenant: activeTenant,
+        property: property,
+        transactions: [latePartialPayment],
+        month: now,
+      );
+
+      // Late partial payment within billing period treated same as on-time partial
+      expect(due, isNotNull);
+      expect(due!.expectedAmount, 16000.0);
+      expect(due.paidAmount, 8000.0);
+      expect(due.dueAmount, 8000.0);
+    });
+
+    test('partial payment leaves remainder due', () {
+      // Tenant pays only 8000 instead of 16000
+      final partialPayment = LedgerTransaction(
+        transactionId: 'tx_partial',
         propertyId: 'p1',
         ownerId: 'u1',
         tenantId: 't1',
@@ -411,7 +466,7 @@ void main() {
       final due = LedgerCalculator.dueForTenant(
         tenant: activeTenant,
         property: property,
-        transactions: [payment],
+        transactions: [partialPayment],
         month: now,
       );
 
@@ -422,8 +477,9 @@ void main() {
     });
 
     test('multiple partial payments aggregate correctly', () {
-      final payment1 = LedgerTransaction(
-        transactionId: 'tx1',
+      // Tenant makes two partial payments totaling 16000
+      final partial1 = LedgerTransaction(
+        transactionId: 'tx_partial1',
         propertyId: 'p1',
         ownerId: 'u1',
         tenantId: 't1',
@@ -435,16 +491,17 @@ void main() {
         createdBy: 'u1',
         createdAt: now,
       );
-      final payment2 = LedgerTransaction(
-        transactionId: 'tx2',
+
+      final partial2 = LedgerTransaction(
+        transactionId: 'tx_partial2',
         propertyId: 'p1',
         ownerId: 'u1',
         tenantId: 't1',
         type: TransactionType.RENT_PAYMENT,
         category: TransactionCategory.INCOME,
-        amount: 6000,
+        amount: 11000,
         billingPeriod: '2026-10',
-        recordedAt: DateTime(2026, 10, 15),
+        recordedAt: DateTime(2026, 10, 20),
         createdBy: 'u1',
         createdAt: now,
       );
@@ -452,17 +509,15 @@ void main() {
       final due = LedgerCalculator.dueForTenant(
         tenant: activeTenant,
         property: property,
-        transactions: [payment1, payment2],
+        transactions: [partial1, partial2],
         month: now,
       );
 
-      expect(due, isNotNull);
-      expect(due!.expectedAmount, 16000.0);
-      expect(due.paidAmount, 11000.0);
-      expect(due.dueAmount, 5000.0);
+      // Combined payments cover full amount
+      expect(due, isNull);
     });
 
-    test('exited tenant has no dues in active dashboard', () {
+    test('exited tenant has no dues after lease end', () {
       final exitedTenant = Tenant(
         tenantId: 't_exited',
         propertyId: 'p1',
@@ -622,6 +677,50 @@ void main() {
       expect(due, isNull);
     });
 
+    test('partial cover payment clears oldest month first', () {
+      // Tenant owes September (16000) and October (16000)
+      final tenantWithDues = Tenant(
+        tenantId: 't1',
+        propertyId: 'p1',
+        ownerId: 'u1',
+        name: 'Bob Smith',
+        phone: '9876543210',
+        leaseStartDate: DateTime(2026, 9, 1),
+        status: TenantStatus.ACTIVE,
+        createdAt: now,
+        updatedAt: now,
+      );
+
+      // Payment of 10000 - partial cover of September (oldest)
+      final partialPayment = LedgerTransaction(
+        transactionId: 'tx_1',
+        propertyId: 'p1',
+        ownerId: 'u1',
+        tenantId: 't1',
+        type: TransactionType.RENT_PAYMENT,
+        category: TransactionCategory.INCOME,
+        amount: 10000,
+        billingPeriod: '2026-10',
+        recordedAt: DateTime(2026, 10, 10),
+        createdBy: 'u1',
+        createdAt: now,
+      );
+
+      final due = LedgerCalculator.dueForTenant(
+        tenant: tenantWithDues,
+        property: property,
+        transactions: [partialPayment],
+        month: now,
+      );
+
+      // September has 6000 remaining, October has 16000 = 22000 total
+      expect(due, isNotNull);
+      expect(due!.expectedAmount, 32000.0);
+      expect(due.paidAmount, 10000.0);
+      expect(due.dueAmount, 22000.0);
+      expect(due.duePeriods, <String>['2026-09', '2026-10']);
+    });
+
     test('buildDashboard excludes archived properties from totals', () {
       final archivedProperty = Property(
         propertyId: 'p_archived',
@@ -762,9 +861,9 @@ void main() {
         now: now,
       );
 
-      expect(dashboard.collectionEfficiency, 0.0);
       expect(dashboard.expectedRentForOccupiedUnits, 16000.0);
       expect(dashboard.recurringIncomeCollectedThisMonth, 0.0);
+      expect(dashboard.collectionEfficiency, 0.0);
     });
 
     test('collectionEfficiency is 100% when full rent + maintenance collected', () {
@@ -966,6 +1065,139 @@ void main() {
 
       expect(dashboard.expectedRentForOccupiedUnits, 0.0);
       expect(dashboard.collectionEfficiency, 0.0);
+    });
+  });
+
+  group('DashboardMetrics occupancyRate', () {
+    final now = DateTime(2026, 10, 15);
+    final occupiedProperty = Property(
+      propertyId: 'p1',
+      propertyName: 'Flat 101',
+      address: '123 Main St',
+      city: 'Chennai',
+      currentStatus: PropertyStatus.OCCUPIED,
+      baseRent: 15000,
+      baseMaintenance: 1000,
+      createdAt: now,
+      updatedAt: now,
+    );
+    final vacantProperty = Property(
+      propertyId: 'p2',
+      propertyName: 'Flat 102',
+      address: '456 Main St',
+      city: 'Chennai',
+      currentStatus: PropertyStatus.VACANT,
+      baseRent: 20000,
+      baseMaintenance: 2000,
+      createdAt: now,
+      updatedAt: now,
+    );
+    final maintenanceProperty = Property(
+      propertyId: 'p3',
+      propertyName: 'Flat 103',
+      address: '789 Main St',
+      city: 'Chennai',
+      currentStatus: PropertyStatus.UNDER_MAINTENANCE,
+      baseRent: 25000,
+      baseMaintenance: 3000,
+      createdAt: now,
+      updatedAt: now,
+    );
+    final archivedProperty = Property(
+      propertyId: 'p4',
+      propertyName: 'Archived Flat',
+      address: '999 Main St',
+      city: 'Chennai',
+      currentStatus: PropertyStatus.OCCUPIED,
+      baseRent: 30000,
+      baseMaintenance: 2000,
+      isArchived: true,
+      createdAt: now,
+      updatedAt: now,
+    );
+
+    test('occupancyRate is 100% when all properties are occupied', () {
+      final dashboard = LedgerCalculator.buildDashboard(
+        properties: [occupiedProperty],
+        tenants: const [],
+        transactions: const [],
+        now: now,
+      );
+      expect(dashboard.occupancyRate, 100.0);
+    });
+
+    test('occupancyRate is 0% when no properties are occupied', () {
+      final dashboard = LedgerCalculator.buildDashboard(
+        properties: [vacantProperty, maintenanceProperty],
+        tenants: const [],
+        transactions: const [],
+        now: now,
+      );
+      expect(dashboard.occupancyRate, 0.0);
+    });
+
+    test('occupancyRate excludes archived properties from total count', () {
+      final dashboard = LedgerCalculator.buildDashboard(
+        properties: [occupiedProperty, archivedProperty],
+        tenants: const [],
+        transactions: const [],
+        now: now,
+      );
+      // Only 1 visible property (occupiedProperty), which is occupied
+      expect(dashboard.totalProperties, 1);
+      expect(dashboard.occupiedCount, 1);
+      expect(dashboard.occupancyRate, 100.0);
+    });
+
+    test('occupancyRate calculates correctly with mixed property statuses', () {
+      // 3 visible properties: 1 occupied, 1 vacant, 1 maintenance
+      // Occupancy = 1/3 * 100 = 33.33%
+      final dashboard = LedgerCalculator.buildDashboard(
+        properties: [occupiedProperty, vacantProperty, maintenanceProperty],
+        tenants: const [],
+        transactions: const [],
+        now: now,
+      );
+      expect(dashboard.totalProperties, 3);
+      expect(dashboard.occupiedCount, 1);
+      expect(dashboard.vacantCount, 1);
+      expect(dashboard.maintenanceCount, 1);
+      expect(dashboard.occupancyRate, closeTo(33.33, 0.01));
+    });
+
+    test('occupancyRate is 0 when there are no properties', () {
+      final dashboard = LedgerCalculator.buildDashboard(
+        properties: const [],
+        tenants: const [],
+        transactions: const [],
+        now: now,
+      );
+      expect(dashboard.totalProperties, 0);
+      expect(dashboard.occupancyRate, 0.0);
+    });
+
+    test('occupancyRate with multiple occupied properties', () {
+      final occupiedProperty2 = Property(
+        propertyId: 'p5',
+        propertyName: 'Flat 105',
+        address: '111 Main St',
+        city: 'Chennai',
+        currentStatus: PropertyStatus.OCCUPIED,
+        baseRent: 18000,
+        baseMaintenance: 1500,
+        createdAt: now,
+        updatedAt: now,
+      );
+      // 2 visible properties, both occupied
+      final dashboard = LedgerCalculator.buildDashboard(
+        properties: [occupiedProperty, occupiedProperty2, vacantProperty],
+        tenants: const [],
+        transactions: const [],
+        now: now,
+      );
+      expect(dashboard.totalProperties, 3);
+      expect(dashboard.occupiedCount, 2);
+      expect(dashboard.occupancyRate, closeTo(66.67, 0.01));
     });
   });
 }
