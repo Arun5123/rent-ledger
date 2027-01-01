@@ -360,19 +360,6 @@ void main() {
       expect(updated.amount, original.amount); // Unchanged
     });
 
-    test('firestore offline persistence settings are correct', () {
-      // Verify that offline settings are properly enabled
-      // This is a configuration test - settings are checked in main.dart
-      // Firestore persistence is configured as:
-      // - persistenceEnabled: true
-      // - cacheSizeBytes: Settings.CACHE_SIZE_UNLIMITED
-
-      // Test that this configuration enables offline-first behavior
-      final expectedCacheBehavior =
-          'local cache persists transactions and queries';
-      expect(expectedCacheBehavior, isNotEmpty);
-    });
-
     test('multi-device sync handles network partitions gracefully', () {
       // Device A goes offline and creates a transaction
       final offlineTx = LedgerTransaction(
