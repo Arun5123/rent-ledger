@@ -206,12 +206,13 @@ class DashboardMetrics {
     required this.activeTenantCount,
     required this.incomeThisMonth,
     required this.expensesThisMonth,
-    required this.rentCollectedThisMonth,
+    required this.recurringIncomeCollectedThisMonth,
     required this.pendingDues,
     required this.pendingTenantCount,
     required this.lastMonthIncome,
     required this.trend,
     required this.duesByTenant,
+    this.expectedRentForOccupiedUnits = 0,
   });
 
   final int totalProperties;
@@ -221,7 +222,7 @@ class DashboardMetrics {
   final int activeTenantCount;
   final double incomeThisMonth;
   final double expensesThisMonth;
-  final double rentCollectedThisMonth;
+  final double recurringIncomeCollectedThisMonth;
   final double pendingDues;
   final int pendingTenantCount;
   final double lastMonthIncome;
@@ -229,6 +230,9 @@ class DashboardMetrics {
   /// Last six months of income, oldest first.
   final List<TrendPoint> trend;
   final List<TenantDue> duesByTenant;
+
+  /// Total expected rent (rent + maintenance) for all occupied units this month.
+  final double expectedRentForOccupiedUnits;
 
   double get netThisMonth => incomeThisMonth - expensesThisMonth;
 
@@ -241,6 +245,13 @@ class DashboardMetrics {
     return ((incomeThisMonth - lastMonthIncome) / lastMonthIncome) * 100;
   }
 
+  /// Collection efficiency: rent collected / expected rent for occupied units.
+  /// Returns 0 when there are no occupied units or expected rent is 0.
+  double get collectionEfficiency {
+    if (expectedRentForOccupiedUnits <= 0) return 0;
+    return (recurringIncomeCollectedThisMonth / expectedRentForOccupiedUnits) * 100;
+  }
+
   static const DashboardMetrics empty = DashboardMetrics(
     totalProperties: 0,
     occupiedCount: 0,
@@ -249,7 +260,7 @@ class DashboardMetrics {
     activeTenantCount: 0,
     incomeThisMonth: 0,
     expensesThisMonth: 0,
-    rentCollectedThisMonth: 0,
+    recurringIncomeCollectedThisMonth: 0,
     pendingDues: 0,
     pendingTenantCount: 0,
     lastMonthIncome: 0,

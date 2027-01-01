@@ -30,7 +30,7 @@ abstract final class LedgerCalculator {
 
     var income = 0.0;
     var expenses = 0.0;
-    var rentCollected = 0.0;
+    var recurringIncomeCollected = 0.0;
 
     for (final txn in transactions) {
       final at = txn.recordedAt;
@@ -38,8 +38,9 @@ abstract final class LedgerCalculator {
       if (txn.isWaiver) continue;
       if (txn.isIncome) {
         income += txn.ledgerAmount;
-        if (txn.type == TransactionType.RENT_PAYMENT)
-          rentCollected += txn.ledgerAmount;
+        if (txn.type == TransactionType.RENT_PAYMENT ||
+            txn.type == TransactionType.MAINTENANCE_FEE)
+          recurringIncomeCollected += txn.ledgerAmount;
       } else {
         expenses += txn.ledgerAmount;
       }
@@ -70,6 +71,50 @@ abstract final class LedgerCalculator {
         .where((p) => p.currentStatus == PropertyStatus.UNDER_MAINTENANCE)
         .length;
 
+    // Calculate expected rent for occupied units (rent + maintenance)
+    // Only for properties that have an active tenant.
+    final occupiedPropertyIds = visible
+        .where((p) => p.currentStatus == PropertyStatus.OCCUPIED)
+        .map((p) => p.propertyId)
+        .toSet();
+    final activeTenantPropertyIds = activeTenants.map((t) => t.propertyId).toSet();
+    final propertiesWithActiveTenant = occupiedPropertyIds
+        .intersection(activeTenantPropertyIds);
+    
+    var expectedRentForOccupiedUnits = 0.0;
+    for (final propertyId in propertiesWithActiveTenant) {
+      final property = visible.firstWhere((p) => p.propertyId == propertyId);
+      final tenant = activeTenants.firstWhere((t) => t.propertyId == propertyId);
+      
+      // Check if tenant's lease has started by this month
+      final leaseStartMonth = Formatters.monthStart(tenant.leaseStartDate);
+      final refMonthStart = Formatters.monthStart(now);
+      if (leaseStartMonth.isAfter(refMonthStart)) continue;
+      
+      // Use tenant's effective rent (considering overrides/revisions) + maintenance
+      final hasRevisions = tenant.rentRevisions.isNotEmpty;
+      double rent;
+      double maintenance;
+      
+      if (hasRevisions) {
+        final baseRent = property.baseRent;
+        final baseMaintenance = property.baseMaintenance;
+        final rates = tenant.rateFor(
+          baseRent: baseRent,
+          baseMaintenance: baseMaintenance,
+          billingPeriod: Formatters.periodKey(refMonthStart),
+        );
+        rent = rates.$1;
+        maintenance = rates.$2;
+      } else {
+        rent = tenant.rentFor(property.baseRent);
+        maintenance = tenant.maintenanceFor(property.baseMaintenance);
+      }
+      
+      expectedRentForOccupiedUnits += rent + maintenance;
+    }
+    expectedRentForOccupiedUnits = JsonUtils.money(expectedRentForOccupiedUnits);
+
     return DashboardMetrics(
       totalProperties: visible.length,
       occupiedCount: occupied,
@@ -78,7 +123,7 @@ abstract final class LedgerCalculator {
       activeTenantCount: activeTenants.length,
       incomeThisMonth: JsonUtils.money(income),
       expensesThisMonth: JsonUtils.money(expenses),
-      rentCollectedThisMonth: JsonUtils.money(rentCollected),
+      recurringIncomeCollectedThisMonth: JsonUtils.money(recurringIncomeCollected),
       pendingDues: JsonUtils.money(
         dues.fold<double>(0, (sum, d) => sum + d.dueAmount),
       ),
@@ -88,6 +133,7 @@ abstract final class LedgerCalculator {
           ? trendFromLedgers(ledgers)
           : trendFromTransactions(transactions, now),
       duesByTenant: dues,
+      expectedRentForOccupiedUnits: expectedRentForOccupiedUnits,
     );
   }
 
@@ -107,54 +153,6 @@ abstract final class LedgerCalculator {
       transactions: transactions,
       month: month,
     );
-  }
-
-  static List<TrendPoint> trendFromLedgers(List<MonthlyLedger> ledgers) {
-    final sorted = [...ledgers]..sort((a, b) => a.period.compareTo(b.period));
-    return sorted
-        .map(
-          (l) => TrendPoint(
-            period: l.period,
-            income: l.totalIncome,
-            expenses: l.totalExpensesIncurred,
-          ),
-        )
-        .toList(growable: false);
-  }
-
-  /// Fallback trend built from raw transactions (used before the monthly
-  /// ledger documents exist).
-  static List<TrendPoint> trendFromTransactions(
-    List<LedgerTransaction> transactions,
-    DateTime now, {
-    int months = 6,
-  }) {
-    final points = <TrendPoint>[];
-    for (var i = months - 1; i >= 0; i--) {
-      final ref = DateTime(now.year, now.month - i);
-      final start = Formatters.monthStart(ref);
-      final end = Formatters.monthEnd(ref);
-      var income = 0.0;
-      var expense = 0.0;
-      for (final txn in transactions) {
-        final at = txn.recordedAt;
-        if (at.isBefore(start) || at.isAfter(end)) continue;
-        if (txn.isWaiver) continue;
-        if (txn.isIncome) {
-          income += txn.ledgerAmount;
-        } else {
-          expense += txn.ledgerAmount;
-        }
-      }
-      points.add(
-        TrendPoint(
-          period: Formatters.periodKey(start),
-          income: JsonUtils.money(income),
-          expenses: JsonUtils.money(expense),
-        ),
-      );
-    }
-    return points;
   }
 
   /// Builds the immutable bundle consumed by the reports screen + exporters.
@@ -339,6 +337,232 @@ abstract final class LedgerCalculator {
       transactionCount: count,
       updatedAt: DateTime.now(),
     );
+  }
+
+  static List<TrendPoint> trendFromLedgers(List<MonthlyLedger> ledgers) {
+    final sorted = [...ledgers]..sort((a, b) => a.period.compareTo(b.period));
+    return sorted
+        .map(
+          (l) => TrendPoint(
+            period: l.period,
+            income: l.totalIncome,
+            expenses: l.totalExpensesIncurred,
+          ),
+        )
+        .toList(growable: false);
+  }
+
+  /// Fallback trend built from raw transactions (used before the monthly
+  /// ledger documents exist).
+  static List<TrendPoint> trendFromTransactions(
+    List<LedgerTransaction> transactions,
+    DateTime now, {
+    int months = 6,
+  }) {
+    final points = <TrendPoint>[];
+    for (var i = months - 1; i >= 0; i--) {
+      final ref = DateTime(now.year, now.month - i);
+      final start = Formatters.monthStart(ref);
+      final end = Formatters.monthEnd(ref);
+      var income = 0.0;
+      var expense = 0.0;
+      for (final txn in transactions) {
+        final at = txn.recordedAt;
+        if (at.isBefore(start) || at.isAfter(end)) continue;
+        if (txn.isWaiver) continue;
+        if (txn.isIncome) {
+          income += txn.ledgerAmount;
+        } else {
+          expense += txn.ledgerAmount;
+        }
+      }
+      points.add(TrendPoint(
+        period: Formatters.periodKey(ref),
+        income: JsonUtils.money(income),
+        expenses: JsonUtils.money(expense),
+      ));
+    }
+    return points;
+  }
+
+  static List<MonthlyLedger> buildMonthlyLedgers({
+    required List<Property> properties,
+    required List<Tenant> tenants,
+    required List<LedgerTransaction> transactions,
+    required DateTime now,
+    int months = 12,
+  }) {
+    final activeProperties = properties.where((p) => !p.isArchived).toList();
+    final monthEnd = Formatters.monthEnd(now);
+    final activeTenants = tenants.where((t) => t.isActive).toList();
+    final archivedIds = properties
+        .where((p) => p.isArchived)
+        .map((p) => p.propertyId)
+        .toSet();
+
+    final uniqueTransactions = _deduplicateTransactions(transactions);
+
+    final ledgers = <MonthlyLedger>[];
+    for (var i = months - 1; i >= 0; i--) {
+      final ref = DateTime(now.year, now.month - i);
+      final start = Formatters.monthStart(ref);
+      final end = Formatters.monthEnd(ref);
+      final period = Formatters.periodKey(ref);
+      if (start.isAfter(monthEnd)) continue;
+
+      final periodTransactions = uniqueTransactions.where((txn) {
+        final at = txn.recordedAt;
+        return !at.isBefore(start) && !at.isAfter(end);
+      }).toList(growable: false);
+
+      var rent = 0.0;
+      var maintenance = 0.0;
+      var eb = 0.0;
+      var water = 0.0;
+      var other = 0.0;
+      var expenses = 0.0;
+      var count = 0;
+      final breakdown = <String, PropertyLedgerSummary>{
+        for (final property in activeProperties)
+          property.propertyId: PropertyLedgerSummary(
+            propertyId: property.propertyId,
+            propertyName: property.propertyName,
+          ),
+      };
+      final names = {
+        for (final p in activeProperties) p.propertyId: p.propertyName,
+      };
+
+      for (final txn in periodTransactions) {
+        if (!breakdown.containsKey(txn.propertyId)) continue;
+        if (txn.isWaiver) {
+          count++;
+          continue;
+        }
+        count++;
+        final summary = breakdown.putIfAbsent(
+          txn.propertyId,
+          () => PropertyLedgerSummary(
+            propertyId: txn.propertyId,
+            propertyName: names[txn.propertyId] ?? 'Property',
+          ),
+        );
+
+        var r = summary.rentCollected;
+        var m = summary.maintenanceCollected;
+        var e = summary.ebCollected;
+        var w = summary.waterCollected;
+        var o = summary.otherIncome;
+        var x = summary.expenses;
+
+        switch (txn.type) {
+          case TransactionType.RENT_PAYMENT:
+            r += txn.ledgerAmount;
+            break;
+          case TransactionType.MAINTENANCE_FEE:
+            m += txn.ledgerAmount;
+            break;
+          case TransactionType.EB_BILL:
+            e += txn.ledgerAmount;
+            break;
+          case TransactionType.WATER_BILL:
+            w += txn.ledgerAmount;
+            break;
+          default:
+            if (txn.isIncome) {
+              o += txn.ledgerAmount;
+            } else {
+              x += txn.ledgerAmount;
+            }
+        }
+
+        breakdown[txn.propertyId] = PropertyLedgerSummary(
+          propertyId: summary.propertyId,
+          propertyName: summary.propertyName,
+          rentCollected: r,
+          maintenanceCollected: m,
+          ebCollected: e,
+          waterCollected: w,
+          otherIncome: o,
+          expenses: x,
+          transactionCount: summary.transactionCount + 1,
+        );
+
+        switch (txn.type) {
+          case TransactionType.RENT_PAYMENT:
+            rent += txn.ledgerAmount;
+            break;
+          case TransactionType.MAINTENANCE_FEE:
+            maintenance += txn.ledgerAmount;
+            break;
+          case TransactionType.EB_BILL:
+            eb += txn.ledgerAmount;
+            break;
+          case TransactionType.WATER_BILL:
+            water += txn.ledgerAmount;
+            break;
+          default:
+            if (txn.isIncome) {
+              other += txn.ledgerAmount;
+            } else {
+              expenses += txn.ledgerAmount;
+            }
+        }
+      }
+
+      var pendingDues = 0.0;
+      var pendingTenantCount = 0;
+      final daysInPeriod = DateTime(start.year, start.month + 1, 0).day;
+      for (final tenant in tenants) {
+        if (!tenant.isActive) continue;
+        final property = activeProperties.cast<Property?>().firstWhere(
+              (candidate) => candidate?.propertyId == tenant.propertyId,
+              orElse: () => null,
+            );
+        if (property == null) continue;
+        final leaseStart = tenant.leaseStartDate;
+        if (leaseStart.isAfter(DateTime(start.year, start.month + 1, 0))) {
+          continue;
+        }
+        final daysOccupied =
+            leaseStart.year == start.year && leaseStart.month == start.month
+                ? daysInPeriod - leaseStart.day + 1
+                : daysInPeriod;
+        final expected = (tenant.rentFor(property.baseRent) +
+                tenant.maintenanceFor(property.baseMaintenance)) /
+            daysInPeriod *
+            daysOccupied;
+        final collected = periodTransactions
+            .where((txn) =>
+                txn.tenantId == tenant.tenantId &&
+                (txn.type == TransactionType.RENT_PAYMENT ||
+                    txn.type == TransactionType.MAINTENANCE_FEE))
+            .fold<double>(0, (sum, txn) => sum + txn.ledgerAmount);
+        final due = math.max(0, expected - collected);
+        if (due > 0.5) {
+          pendingDues += due;
+          pendingTenantCount++;
+        }
+      }
+
+      ledgers.add(MonthlyLedger(
+        period: period,
+        year: start.year,
+        month: start.month,
+        totalRentCollected: JsonUtils.money(rent),
+        totalMaintenanceCollected: JsonUtils.money(maintenance),
+        totalEbCollected: JsonUtils.money(eb),
+        totalWaterCollected: JsonUtils.money(water),
+        totalOtherIncome: JsonUtils.money(other),
+        totalExpensesIncurred: JsonUtils.money(expenses),
+        pendingDues: JsonUtils.money(pendingDues),
+        pendingTenantCount: pendingTenantCount,
+        propertyBreakdown: breakdown,
+        transactionCount: count,
+        updatedAt: DateTime.now(),
+      ));
+    }
+    return ledgers;
   }
 
   static List<LedgerTransaction> _deduplicateTransactions(
