@@ -592,6 +592,35 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
             ),
             const SizedBox(height: 16),
             Text(
+              'Payment method',
+              style: theme.textTheme.labelLarge?.copyWith(
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+            const SizedBox(height: 8),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: <Widget>[
+                ChoiceChip(
+                  label: const Text('All'),
+                  selected: filter.paymentMethod == null,
+                  onSelected: (_) => notifier.setPaymentMethod(null),
+                ),
+                ...PaymentMethod.values
+                    .map(
+                      (method) => ChoiceChip(
+                        label: Text(method.label),
+                        selected: filter.paymentMethod == method,
+                        onSelected: (_) =>
+                            notifier.setPaymentMethod(method),
+                      ),
+                    )
+                    .toList(growable: false),
+              ],
+            ),
+            const SizedBox(height: 16),
+            Text(
               'Types',
               style: theme.textTheme.labelLarge?.copyWith(
                 fontWeight: FontWeight.w700,

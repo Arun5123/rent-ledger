@@ -113,7 +113,7 @@ class _TransactionEntrySheetState
     _recordedAt = existing?.recordedAt ?? DateTime.now();
     _billingPeriod = existing?.billingPeriod ??
         widget.presetBillingPeriod ??
-        Formatters.periodKey(DateTime.now());
+        Formatters.periodKey(ref.read(currentDateTimeProvider));
     _expenseCategory = existing?.expenseCategory ?? ExpenseCategory.MAINTENANCE;
     _meterPhotoUrl = existing?.meterPhotoUrl ?? eb?.meterPhotoUrl;
     _receiptUrl = existing?.receiptUrl;

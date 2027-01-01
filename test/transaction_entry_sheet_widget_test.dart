@@ -46,6 +46,7 @@ void main() {
   final container = ProviderContainer(
     overrides: [
       currentUidProvider.overrideWithValue('u1'),
+      currentDateTimeProvider.overrideWithValue(now),
       propertiesProvider.overrideWith((ref) => Stream.value([property])),
       allTenantsProvider.overrideWith((ref) => Stream.value([tenant])),
       propertyTenantsProvider('p1').overrideWith((ref) => Stream.value([tenant])),

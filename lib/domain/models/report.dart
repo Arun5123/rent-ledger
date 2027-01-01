@@ -35,6 +35,13 @@ class LedgerFilter {
     );
   }
 
+  factory LedgerFilter.thisMonthFrom(DateTime now) {
+    return LedgerFilter(
+      from: DateTime(now.year, now.month),
+      to: DateTime(now.year, now.month + 1, 0, 23, 59, 59),
+    );
+  }
+
   factory LedgerFilter.financialYear(int startYear) {
     // Indian financial year runs April → March.
     return LedgerFilter(

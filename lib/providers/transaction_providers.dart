@@ -58,7 +58,10 @@ final ledgerFilterProvider =
 
 class LedgerFilterNotifier extends Notifier<LedgerFilter> {
   @override
-  LedgerFilter build() => LedgerFilter.thisMonth();
+  LedgerFilter build() {
+    final now = ref.watch(currentDateTimeProvider);
+    return LedgerFilter.thisMonthFrom(now);
+  }
 
   void setRange(DateTime from, DateTime to) =>
       state = state.copyWith(from: from, to: to);
@@ -83,7 +86,10 @@ class LedgerFilterNotifier extends Notifier<LedgerFilter> {
 
   void setSearch(String search) => state = state.copyWith(search: search);
 
-  void reset() => state = LedgerFilter.thisMonth();
+  void reset() {
+    final now = ref.read(currentDateTimeProvider);
+    state = LedgerFilter.thisMonthFrom(now);
+  }
 }
 
 /// Every transaction matching the active filter, newest first.

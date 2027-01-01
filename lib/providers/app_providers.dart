@@ -57,6 +57,11 @@ class OnboardingStatusNotifier extends Notifier<bool> {
   }
 }
 
+/// The "current" date/time used for default values (billing periods, recorded
+/// dates, etc.). Defaults to the wall clock but can be overridden in tests so
+/// default months are deterministic regardless of the environment clock.
+final currentDateTimeProvider = Provider<DateTime>((ref) => DateTime.now());
+
 final onboardingCompleteProvider =
     NotifierProvider<OnboardingStatusNotifier, bool>(
   OnboardingStatusNotifier.new,
