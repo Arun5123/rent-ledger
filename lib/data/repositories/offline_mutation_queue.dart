@@ -53,6 +53,11 @@ class OfflineMutationQueue {
       .where((mutation) => mutation.status == MutationStatus.pending)
       .length;
 
+  Future<bool> get isFull async {
+    final mutations = await _read();
+    return mutations.length >= maxStoredMutations;
+  }
+
   Future<List<QueuedFirestoreMutation>> get statuses => _read();
 
   Stream<List<QueuedFirestoreMutation>> get statusStream async* {

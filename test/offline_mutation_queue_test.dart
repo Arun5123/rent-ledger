@@ -241,6 +241,51 @@ void main() {
       expect(await queue.pendingCount, OfflineMutationQueue.maxStoredMutations);
     });
 
+    test('isFull returns true when queue reaches max capacity', () async {
+      final queue = OfflineMutationQueue(
+        preferences: preferences,
+        userId: 'u1',
+      );
+      const write = QueuedFirestoreWrite(
+        path: 'users/u1/properties/p1',
+        operation: QueuedWriteOperation.set,
+      );
+
+      expect(await queue.isFull, false);
+
+      for (var index = 0;
+          index < OfflineMutationQueue.maxStoredMutations;
+          index++) {
+        await queue.enqueueBatch(<QueuedFirestoreWrite>[write]);
+      }
+
+      expect(await queue.isFull, true);
+    });
+
+    test('queue has room', () async {
+      final queue = OfflineMutationQueue(
+        preferences: preferences,
+        userId: 'u1',
+      );
+      const write = QueuedFirestoreWrite(
+        path: 'users/u1/properties/p1',
+        operation: QueuedWriteOperation.set,
+      );
+
+      await queue.enqueueBatch(<QueuedFirestoreWrite>[write]);
+      expect(await queue.isFull, false);
+
+      // Add 98 more to reach 99 total (one below max)
+      for (var index = 0; index < 98; index++) {
+        await queue.enqueueBatch(<QueuedFirestoreWrite>[write]);
+      }
+      expect(await queue.isFull, false); // 99 items = not full yet
+
+      // Add one more to reach exactly 100 (at max)
+      await queue.enqueueBatch(<QueuedFirestoreWrite>[write]);
+      expect(await queue.isFull, true); // Now 100 items = full
+    });
+
     test('prunes oldest terminal mutations while retaining pending work',
         () async {
       final queue = OfflineMutationQueue(

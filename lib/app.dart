@@ -43,15 +43,23 @@ class OfflineMutationQueueLifecycle extends ConsumerStatefulWidget {
 class _OfflineMutationQueueLifecycleState
     extends ConsumerState<OfflineMutationQueueLifecycle>
     with WidgetsBindingObserver {
+  bool _hasShownFullNotification = false;
+
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) {
+        _checkAndNotifyQueueStatus();
+      }
+    });
   }
 
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    _hasShownFullNotification = false;
     super.dispose();
   }
 
@@ -59,6 +67,30 @@ class _OfflineMutationQueueLifecycleState
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) {
       unawaited(ref.read(offlineMutationQueueProvider).flush());
+      _checkAndNotifyQueueStatus();
+    }
+  }
+
+  Future<void> _checkAndNotifyQueueStatus() async {
+    final isFull = await ref.read(offlineMutationQueueProvider).isFull;
+    if (isFull && !_hasShownFullNotification) {
+      _hasShownFullNotification = true;
+      if (mounted) {
+        try {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              content: Text(
+                'Offline queue is full (100 items). Some operations may be delayed.',
+              ),
+              backgroundColor: Colors.orange,
+            ),
+          );
+        } catch (_) {
+          // ScaffoldMessenger not available (e.g., in tests without MaterialApp)
+        }
+      }
+    } else if (!isFull) {
+      _hasShownFullNotification = false;
     }
   }
 
