@@ -137,7 +137,7 @@ void main() {
     await tester.pumpAndSettle();
 
     // Scroll to Pending Dues
-    await tester.drag(find.byType(ListView), const Offset(0, -600));
+    await tester.drag(find.byType(ListView), const Offset(0, -800));
     await tester.pumpAndSettle();
 
     expect(find.text('Pending dues'), findsWidgets);
@@ -150,14 +150,14 @@ void main() {
     expect(find.text('WhatsApp Remind'), findsWidgets);
     expect(find.text('Collect due'), findsWidgets);
 
-    await tester.drag(find.byType(ListView), const Offset(0, 600));
+    await tester.drag(find.byType(ListView), const Offset(0, 800));
     await tester.pumpAndSettle();
     expect(find.text('All properties'), findsOneWidget);
     await tester.tap(find.text('All properties'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('SM0').last);
     await tester.pumpAndSettle();
-    await tester.drag(find.byType(ListView), const Offset(0, -600));
+    await tester.drag(find.byType(ListView), const Offset(0, -800));
     await tester.pumpAndSettle();
     expect(find.text('1 tenants yet to pay'), findsOneWidget);
 

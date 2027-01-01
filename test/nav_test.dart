@@ -75,7 +75,7 @@ void main() {
     await tester.pumpAndSettle();
 
     // Scroll to find Flat 101
-    await tester.drag(find.byType(ListView), const Offset(0, -600));
+    await tester.drag(find.byType(ListView), const Offset(0, -800));
     await tester.pumpAndSettle();
 
     final dueTile = find.text('Flat 101');

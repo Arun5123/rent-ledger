@@ -152,6 +152,8 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
         const SizedBox(height: 12),
       ],
       _occupancyCard(context, metrics),
+      const SizedBox(height: 12),
+      _analyticsSummaryCard(context, metrics),
       const SizedBox(height: 16),
       if (expiringTenants.isNotEmpty) ...[
         ..._leaseExpirySection(context, expiringTenants, properties),
@@ -280,7 +282,7 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
               subtitle: '${m.occupiedCount} of ${m.totalProperties} units rented',
             ),
             const SizedBox(height: 14),
-            RatioBar(ratio: m.occupancyRate / 100, height: 10),
+            RatioBar(ratio: (m.occupancyRate / 100).clamp(0.0, 1.0), height: 10),
             const SizedBox(height: 6),
             Align(
               alignment: Alignment.centerRight,
@@ -314,6 +316,132 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
             ),
           ],
         ),
+      ),
+    );
+  }
+
+  /// Analytics summary card showing occupancy rate and collection efficiency.
+  Widget _analyticsSummaryCard(BuildContext context, DashboardMetrics m) {
+    final colors = context.ledgerColors;
+
+    final occupancyColor = m.occupancyRate >= 80
+        ? colors.income
+        : m.occupancyRate >= 50
+            ? colors.pending
+            : colors.expense;
+    final collectionColor = m.collectionEfficiency >= 80
+        ? colors.income
+        : m.collectionEfficiency >= 50
+            ? colors.pending
+            : colors.expense;
+
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: <Widget>[
+            SectionHeader(
+              title: 'Analytics Summary',
+              subtitle: 'Key portfolio health indicators',
+            ),
+            const SizedBox(height: 14),
+            Row(
+              children: <Widget>[
+                Expanded(
+                  child: _analyticsMetric(
+                    context: context,
+                    label: 'Occupancy Rate',
+                    value: Formatters.percent(m.occupancyRate),
+                    icon: Icons.home_work_outlined,
+                    color: occupancyColor,
+                    progress: (m.occupancyRate / 100).clamp(0.0, 1.0),
+                    caption:
+                        '${m.occupiedCount} of ${m.totalProperties} units occupied',
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: _analyticsMetric(
+                    context: context,
+                    label: 'Collection Efficiency',
+                    value: Formatters.percent(m.collectionEfficiency),
+                    icon: Icons.analytics_outlined,
+                    color: collectionColor,
+                    progress: (m.collectionEfficiency / 100).clamp(0.0, 1.0),
+                    caption: m.expectedRentForOccupiedUnits > 0
+                        ? '${Formatters.currencyShort(m.recurringIncomeCollectedThisMonth)} / ${Formatters.currencyShort(m.expectedRentForOccupiedUnits)}'
+                        : 'No expected rent',
+                  ),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _analyticsMetric({
+    required BuildContext context,
+    required String label,
+    required String value,
+    required IconData icon,
+    required Color color,
+    required double progress,
+    required String caption,
+  }) {
+    final theme = Theme.of(context);
+    return Container(
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: color.withOpacity(0.08),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: color.withOpacity(0.3)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: <Widget>[
+          Row(
+            children: <Widget>[
+              Container(
+                padding: const EdgeInsets.all(6),
+                decoration: BoxDecoration(
+                  color: color.withOpacity(0.15),
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                child: Icon(icon, size: 16, color: color),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  label,
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: theme.colorScheme.onSurfaceVariant,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          Text(
+            value,
+            style: theme.textTheme.headlineSmall?.copyWith(
+              color: color,
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+          const SizedBox(height: 6),
+          RatioBar(ratio: progress, color: color, height: 6),
+          const SizedBox(height: 6),
+          Text(
+            caption,
+            style: theme.textTheme.bodySmall?.copyWith(
+              color: theme.colorScheme.onSurfaceVariant,
+            ),
+          ),
+        ],
       ),
     );
   }
