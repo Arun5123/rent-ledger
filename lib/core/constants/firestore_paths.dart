@@ -12,6 +12,7 @@ abstract final class FsPaths {
   static const String exportJobs = 'export_jobs';
   static const String settings = 'settings';
   static const String devices = 'devices';
+  static const String recurringTemplates = 'recurring_templates';
 
   static String user(String uid) => '$users/$uid';
 
@@ -46,6 +47,11 @@ abstract final class FsPaths {
   static String exportJobsCol(String uid) => '${user(uid)}/$exportJobs';
 
   static String devicesCol(String uid) => '${user(uid)}/$devices';
+
+  static String recurringTemplatesCol(String uid) => '${user(uid)}/$recurringTemplates';
+
+  static String recurringTemplate(String uid, String templateId) =>
+      '${recurringTemplatesCol(uid)}/$templateId';
 
   // ---------------------------------------------------------------- Storage
 

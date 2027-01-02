@@ -10,6 +10,7 @@ import '../data/repositories/auth_repository_impl.dart';
 import '../data/repositories/cloudinary_storage_repository.dart';
 import '../data/repositories/ledger_repository_impl.dart';
 import '../data/repositories/property_repository_impl.dart';
+import '../data/repositories/recurring_template_repository.dart';
 import '../data/repositories/tenant_repository_impl.dart';
 import '../data/repositories/transaction_repository_impl.dart';
 import '../data/repositories/offline_mutation_queue.dart';
@@ -142,6 +143,13 @@ final transactionRepositoryProvider = Provider<TransactionRepository>(
 
 final ledgerRepositoryProvider = Provider<LedgerRepository>(
   (ref) => FirestoreLedgerRepository(
+    firestore: ref.watch(firestoreProvider),
+    mutationQueue: ref.watch(offlineMutationQueueProvider),
+  ),
+);
+
+final recurringTemplateRepositoryProvider = Provider<RecurringTemplateRepository>(
+  (ref) => FirestoreRecurringTemplateRepository(
     firestore: ref.watch(firestoreProvider),
     mutationQueue: ref.watch(offlineMutationQueueProvider),
   ),

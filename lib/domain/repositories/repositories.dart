@@ -6,6 +6,7 @@ import '../models/ledger_transaction.dart';
 import '../models/monthly_ledger.dart';
 import '../models/property.dart';
 import '../models/report.dart';
+import '../models/recurring_transaction_template.dart';
 import '../models/tenant.dart';
 import '../models/user_profile.dart';
 
@@ -147,6 +148,64 @@ abstract interface class TransactionRepository {
   Future<String> addTransaction(String uid, LedgerTransaction transaction);
   Future<void> updateTransaction(String uid, LedgerTransaction transaction);
   Future<void> deleteTransaction(String uid, LedgerTransaction transaction);
+}
+
+/// Repository for recurring transaction templates.
+abstract interface class RecurringTemplateRepository {
+  /// Stream of all templates for a user, optionally filtered by active status.
+  Stream<List<RecurringTransactionTemplate>> watchTemplates(
+    String uid, {
+    bool? activeOnly,
+  });
+
+  /// Stream of templates for a specific property.
+  Stream<List<RecurringTransactionTemplate>> watchTemplatesForProperty(
+    String uid,
+    String propertyId, {
+    bool? activeOnly,
+  });
+
+  /// Stream of templates for a specific tenant.
+  Stream<List<RecurringTransactionTemplate>> watchTemplatesForTenant(
+    String uid,
+    String tenantId, {
+    bool? activeOnly,
+  });
+
+  /// Fetches a single template by ID.
+  Future<RecurringTransactionTemplate?> getTemplate(
+    String uid,
+    String templateId,
+  );
+
+  /// Creates a new template.
+  Future<String> createTemplate(
+    String uid,
+    RecurringTransactionTemplate template,
+  );
+
+  /// Updates an existing template.
+  Future<void> updateTemplate(
+    String uid,
+    RecurringTransactionTemplate template,
+  );
+
+  /// Updates the nextRunDate for a template (used after generating a transaction).
+  Future<void> updateNextRunDate(
+    String uid,
+    String templateId,
+    DateTime nextRunDate,
+  );
+
+  /// Sets the active status of a template.
+  Future<void> setActive(
+    String uid,
+    String templateId,
+    bool active,
+  );
+
+  /// Deletes a template.
+  Future<void> deleteTemplate(String uid, String templateId);
 }
 
 abstract interface class LedgerRepository {
