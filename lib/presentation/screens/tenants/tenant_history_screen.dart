@@ -63,6 +63,10 @@ class _HistoryViewState extends ConsumerState<_HistoryView> {
   void _clearSearch() {
     _searchController.clear();
     setState(() => _query = '');
+    ref.read(ledgerFilterProvider.notifier).state = ref
+        .read(ledgerFilterProvider.notifier)
+        .state
+        .clearSearch();
   }
 
   List<TenantHistory> _filtered() {

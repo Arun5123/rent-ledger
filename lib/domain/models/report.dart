@@ -101,6 +101,16 @@ class LedgerFilter {
         search: search,
       );
 
+  LedgerFilter clearSearch() => LedgerFilter(
+        from: from,
+        to: to,
+        propertyId: propertyId,
+        tenantId: tenantId,
+        types: types,
+        category: category,
+        paymentMethod: paymentMethod,
+      );
+
   bool matches(LedgerTransaction txn) {
     if (propertyId != null && txn.propertyId != propertyId) return false;
     if (tenantId != null && txn.tenantId != tenantId) return false;
