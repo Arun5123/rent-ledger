@@ -148,10 +148,10 @@ class LedgerTransaction {
   /// `YYYY-MM` the payment belongs to (not necessarily when it was recorded).
   final String billingPeriod;
 
-  /// Inclusive start of the billing period this entry covers (month boundary).
+  /// Start of the billing period this transaction covers (backfilled server-side).
   final DateTime? periodStart;
 
-  /// Inclusive end of the billing period this entry covers (month boundary).
+  /// End of the billing period this transaction covers (backfilled server-side).
   final DateTime? periodEnd;
 
   final EbDetails? ebDetails;
@@ -274,7 +274,9 @@ class LedgerTransaction {
     PaymentMethod? paymentMethod,
     String? billingPeriod,
     DateTime? periodStart,
+    bool clearPeriodStart = false,
     DateTime? periodEnd,
+    bool clearPeriodEnd = false,
     EbDetails? ebDetails,
     ExpenseCategory? expenseCategory,
     bool clearExpenseCategory = false,
@@ -295,8 +297,8 @@ class LedgerTransaction {
         amount: amount ?? this.amount,
         paymentMethod: paymentMethod ?? this.paymentMethod,
         billingPeriod: billingPeriod ?? this.billingPeriod,
-        periodStart: periodStart ?? this.periodStart,
-        periodEnd: periodEnd ?? this.periodEnd,
+        periodStart: clearPeriodStart ? null : (periodStart ?? this.periodStart),
+        periodEnd: clearPeriodEnd ? null : (periodEnd ?? this.periodEnd),
         ebDetails: ebDetails ?? this.ebDetails,
         expenseCategory: clearExpenseCategory
             ? null

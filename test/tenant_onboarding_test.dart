@@ -1,6 +1,7 @@
 import 'package:fake_cloud_firestore/fake_cloud_firestore.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:rentledger/core/errors/app_exception.dart';
+import 'package:rentledger/core/utils/formatters.dart';
 import 'package:rentledger/data/repositories/offline_mutation_queue.dart';
 import 'package:rentledger/data/repositories/tenant_repository_impl.dart';
 import 'package:rentledger/domain/models/enums.dart';
@@ -136,6 +137,8 @@ void main() {
         amount: 30000,
         paymentMethod: PaymentMethod.CASH,
         billingPeriod: '2026-02',
+        periodStart: Formatters.monthStart(now),
+        periodEnd: Formatters.monthEnd(now),
         notes: 'Advance deposit',
         recordedAt: now,
         createdBy: testUid,
@@ -157,6 +160,8 @@ void main() {
       expect(transactions.first.amount, 30000);
       expect(transactions.first.tenantId, isNotEmpty);
       expect(transactions.first.tenantName, 'Ramesh Kumar');
+      expect(transactions.first.periodStart, DateTime(2026, 2, 1));
+      expect(transactions.first.periodEnd, DateTime(2026, 2, 28, 23, 59, 59));
     });
 
     test('does not record a transaction when advance is 0', () async {

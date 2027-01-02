@@ -5,7 +5,9 @@ import { recordSecurityDepositRefund } from './security_deposit';
 import { recordExitMeterPhoto } from './record_exit_meter_photo';
 import { rollbackMonthlyLedger } from './ledger_rollup';
 import { rollbackLedger } from './rollback_ledger';
+import { backfillTransactionDateRanges, backfillAllTransactionDateRanges } from './backfill_date_ranges';
 export { fcmRentReminders, fcmCleanupTokens, sendFcmRentReminder, removeAllFcmTokens, recordSecurityDepositRefund, recordExitMeterPhoto, rollbackLedger };
+export { backfillTransactionDateRanges, backfillAllTransactionDateRanges };
 /**
  * Scheduled function to run on the 1st of every month at 02:00 UTC
  * to rebuild the previous month's ledger.
@@ -22,8 +24,8 @@ export { fcmRentReminders, fcmCleanupTokens, sendFcmRentReminder, removeAllFcmTo
  */
 export declare const monthlyLedgerRollup: functions.CloudFunction<unknown>;
 /**
- * Trigger: rebuild ledger when a transaction is added/updated.
- * This can affect the monthly ledger balance.
+ * Trigger: rebuild ledger when a transaction is created/updated/deleted.
+ * Handles changes to billingPeriod for create/update/delete.
  */
 export declare const onTransactionChange: functions.CloudFunction<functions.Change<functions.firestore.DocumentSnapshot>>;
 /**
@@ -54,4 +56,6 @@ export declare const testExports: {
     recordExitMeterPhoto: functions.HttpsFunction & functions.Runnable<any>;
     rollbackMonthlyLedger: typeof rollbackMonthlyLedger;
     rollbackLedger: functions.HttpsFunction & functions.Runnable<any>;
+    backfillTransactionDateRanges: functions.HttpsFunction & functions.Runnable<any>;
+    backfillAllTransactionDateRanges: functions.HttpsFunction & functions.Runnable<any>;
 };

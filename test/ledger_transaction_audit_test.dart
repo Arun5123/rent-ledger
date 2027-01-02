@@ -43,6 +43,28 @@ void main() {
     expect(transaction().ledgerAmount, 15000);
   });
 
+  test('date range fields round-trip through JSON', () {
+    final txn = transaction();
+
+    final restored = LedgerTransaction.fromJson(
+      txn.transactionId,
+      txn.toJson(),
+    );
+
+    expect(restored.periodStart, DateTime(2026, 12, 1));
+    expect(restored.periodEnd, DateTime(2026, 12, 31, 23, 59, 59));
+  });
+
+  test('missing date range fields are null after deserialization', () {
+    final txn = transaction();
+    final json = txn.toJson()..remove('periodStart')..remove('periodEnd');
+
+    final restored = LedgerTransaction.fromJson(txn.transactionId, json);
+
+    expect(restored.periodStart, isNull);
+    expect(restored.periodEnd, isNull);
+  });
+
   test('copyWith cannot turn an ordinary transaction into an audit record', () {
     final edited = transaction().copyWith(amount: 16000);
 

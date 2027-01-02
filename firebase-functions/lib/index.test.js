@@ -71,6 +71,14 @@ describe('testExports from index.ts', () => {
         expect(index_1.testExports.recordExitMeterPhoto).toBeDefined();
         expect(typeof index_1.testExports.recordExitMeterPhoto).toBe('function');
     });
+    it('exports backfillTransactionDateRanges for testing', () => {
+        expect(index_1.testExports.backfillTransactionDateRanges).toBeDefined();
+        expect(typeof index_1.testExports.backfillTransactionDateRanges).toBe('function');
+    });
+    it('exports backfillAllTransactionDateRanges for testing', () => {
+        expect(index_1.testExports.backfillAllTransactionDateRanges).toBeDefined();
+        expect(typeof index_1.testExports.backfillAllTransactionDateRanges).toBe('function');
+    });
 });
 describe('function exports verification', () => {
     it('exports testExports object with expected functions', () => {
@@ -88,6 +96,8 @@ describe('function exports verification', () => {
             recordExitMeterPhoto: expect.any(Function),
             rollbackMonthlyLedger: expect.any(Function),
             rollbackLedger: expect.any(Function),
+            backfillTransactionDateRanges: expect.any(Function),
+            backfillAllTransactionDateRanges: expect.any(Function),
         });
     });
 });

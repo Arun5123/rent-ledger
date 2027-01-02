@@ -19,8 +19,10 @@ import { recordSecurityDepositRefund } from './security_deposit';
 import { recordExitMeterPhoto } from './record_exit_meter_photo';
 import { rollbackMonthlyLedger } from './ledger_rollup';
 import { rollbackLedger } from './rollback_ledger';
+import { backfillTransactionDateRanges, backfillAllTransactionDateRanges } from './backfill_date_ranges';
 
 export { fcmRentReminders, fcmCleanupTokens, sendFcmRentReminder, removeAllFcmTokens, recordSecurityDepositRefund, recordExitMeterPhoto, rollbackLedger };
+export { backfillTransactionDateRanges, backfillAllTransactionDateRanges };
 
 admin.initializeApp();
 const db = admin.firestore();
@@ -94,14 +96,12 @@ export const monthlyLedgerRollup = functions.pubsub
 
       console.log(`[Rollup] Found ${totalUsers} active owners to process`);
 
+      // Process in batches for reliability
+      const BATCH_SIZE = 50;
+
       let successCount = 0;
       let failCount = 0;
       let skippedCount = 0;
-      const failedUserIds: string[] = [];
-      const versionsProcessed: string[] = [];
-
-      // Process in batches for reliability
-      const BATCH_SIZE = 50;
 
       for (let i = 0; i < ownerArray.length; i += BATCH_SIZE) {
         const batch = ownerArray.slice(i, i + BATCH_SIZE);
@@ -119,11 +119,6 @@ export const monthlyLedgerRollup = functions.pubsub
 
             if (ledger === null) {
               // This was an idempotency skip (ledger already current)
-              skippedCount++;
-              versionsProcessed.push(`${uid}:idempotent`);
-              console.log(
-                `[Rollup] Ledger for ${uid}/${period} is already up-to-date, skipping write`,
-              );
               return { uid, status: 'skipped' };
             }
 
@@ -139,98 +134,114 @@ export const monthlyLedgerRollup = functions.pubsub
               timestamp: admin.firestore.FieldValue.serverTimestamp(),
             });
 
-            versionsProcessed.push(`${uid}:${Date.now()}`);
-
-            console.log(
-              `[Rollup] Rebuild successful for user ${uid}: ${ledger.period}`,
-            );
-            return { uid, status: 'success' };
+            return { uid, status: 'success', version: Date.now().toString() };
           } catch (error) {
-            console.error(`[Rollup] Rebuild failed for user ${uid}:`, error);
+            console.error(`[Rollup] Failed ${uid}:`, error);
             return { uid, status: 'failed', error: String(error) };
           }
         });
 
-        const batchResults = await Promise.allSettled(batchPromises);
+        const results = await Promise.allSettled(batchPromises);
 
-        for (const result of batchResults) {
+        // Track only new items from this batch to avoid duplicates
+        const batchFailedUserIds: string[] = [];
+        const batchVersionsProcessed: string[] = [];
+
+        for (const result of results) {
           if (result.status === 'fulfilled') {
-            const r = result.value;
-            if (r.status === 'success') {
-              successCount++;
-            } else if (r.status === 'skipped') {
+            const value = result.value;
+
+            if (value.status === 'failed') {
+              failCount++;
+              batchFailedUserIds.push(value.uid);
+            } else if (value.status === 'skipped') {
               skippedCount++;
             } else {
-              failCount++;
-              failedUserIds.push(r.uid);
+              successCount++;
+              if (value.version) {
+                batchVersionsProcessed.push(value.version);
+              }
             }
           } else {
+            // Rejected promise - treat as failure
             failCount++;
+            console.error('[Rollup] Batch promise rejected:', result.reason);
           }
         }
 
-        // Update progress
+        // Update progress in run log - only add new items from this batch
         await runLogRef.update({
           successful: successCount,
           failed: failCount,
           skipped: skippedCount,
-          failedUserIds: admin.firestore.FieldValue.arrayUnion(
-            ...failedUserIds,
-          ),
-          versionsProcessed: admin.firestore.FieldValue.arrayUnion(
-            ...versionsProcessed,
-          ),
+          failedUserIds: admin.firestore.FieldValue.arrayUnion(...batchFailedUserIds),
+          versionsProcessed: admin.firestore.FieldValue.arrayUnion(...batchVersionsProcessed),
           messages: admin.firestore.FieldValue.arrayUnion(
-            `Processed batch ${Math.floor(i / BATCH_SIZE) + 1}: ${successCount} success, ${failCount} failed, ${skippedCount} skipped`,
+            `Batch ${Math.floor(i / BATCH_SIZE) + 1}/${Math.ceil(totalUsers / BATCH_SIZE)}: ${successCount} success, ${failCount} failed, ${skippedCount} skipped`,
           ),
         });
 
-        // Small delay to avoid thundering herd
+        // Small delay between batches to avoid thundering herd
         if (i + BATCH_SIZE < ownerArray.length) {
           await new Promise((resolve) => setTimeout(resolve, 500));
         }
       }
 
-      // Final update to run log
+      // Final update - no need to re-add arrays since they were added per batch
       await runLogRef.update({
         status: 'completed',
-        completedAt: admin.firestore.FieldValue.serverTimestamp(),
         successful: successCount,
         failed: failCount,
         skipped: skippedCount,
+        completedAt: admin.firestore.FieldValue.serverTimestamp(),
         messages: admin.firestore.FieldValue.arrayUnion(
-          `Rollup complete: ${successCount} succeeded, ${failCount} failed, ${skippedCount} skipped`,
+          `Rollup completed: ${successCount} success, ${failCount} failed, ${skippedCount} skipped`,
         ),
       });
-      console.log('[Rollup] Rollup complete');
+
+      console.log(
+        `[Rollup] Completed: ${successCount} success, ${failCount} failed, ${skippedCount} skipped`,
+      );
+
+      return null;
     } catch (error) {
-      console.error('[Rollup] Critical error during rollup:', error);
+      console.error('[Rollup] Fatal error:', error);
       await runLogRef.update({
         status: 'failed',
-        messages: admin.firestore.FieldValue.arrayUnion(`Critical error: ${error}`),
+        error: String(error),
+        completedAt: admin.firestore.FieldValue.serverTimestamp(),
       });
+      throw error;
     }
-
-    return null;
   });
 
 /**
- * Trigger: rebuild ledger when a transaction is added/updated.
- * This can affect the monthly ledger balance.
+ * Trigger: rebuild ledger when a transaction is created/updated/deleted.
+ * Handles changes to billingPeriod for create/update/delete.
  */
 export const onTransactionChange = functions.firestore
   .document('users/{uid}/properties/{propertyId}/transactions/{transactionId}')
   .onWrite(async (change, context) => {
     const { uid, propertyId, transactionId } = context.params;
+
+    const beforeData = change.before.data() as {
+      billingPeriod?: string;
+      ownerId?: string;
+    } | undefined;
+    const afterData = change.after.data() as {
+      billingPeriod?: string;
+      ownerId?: string;
+    } | undefined;
+
+    // Collect all affected billing periods
     const periodsToRebuild = new Set<string>();
 
-    // Determine if this transaction affects which periods
-    const beforeData = change.before.data();
-    const afterData = change.after.data();
-
+    // Handle delete: rebuild for the period the transaction belonged to
     if (beforeData?.billingPeriod) {
       periodsToRebuild.add(beforeData.billingPeriod);
     }
+
+    // Handle create/update: rebuild for the period the transaction now belongs to
     if (afterData?.billingPeriod) {
       periodsToRebuild.add(afterData.billingPeriod);
     }
@@ -417,4 +428,6 @@ export const testExports = {
   recordExitMeterPhoto,
   rollbackMonthlyLedger,
   rollbackLedger,
+  backfillTransactionDateRanges,
+  backfillAllTransactionDateRanges,
 };

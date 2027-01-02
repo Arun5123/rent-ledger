@@ -661,12 +661,13 @@ class _TenantOnboardingScreenState
             amount: advance,
             paymentMethod: PaymentMethod.CASH,
             billingPeriod: Formatters.periodKey(now),
+            periodStart: Formatters.monthStart(now),
+            periodEnd: Formatters.monthEnd(now),
             notes: 'Advance deposit',
             recordedAt: now,
             createdBy: uid,
             createdAt: now,
-            periodStart: Formatters.monthStart(now),
-            periodEnd: Formatters.monthEnd(now),
+
           )
         : null;
 

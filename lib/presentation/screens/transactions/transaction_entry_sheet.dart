@@ -187,8 +187,12 @@ class _TransactionEntrySheetState
     final previous = double.tryParse(_previousReading.text.trim());
     final current = double.tryParse(_currentReading.text.trim());
     final month = Formatters.parsePeriodKey(_billingPeriod);
-    final periodStart = month == null ? null : Formatters.monthStart(month);
-    final periodEnd = month == null ? null : Formatters.monthEnd(month);
+    final periodStart = month != null
+        ? Formatters.monthStart(month)
+        : widget.existing?.periodStart ?? Formatters.monthStart(_recordedAt);
+    final periodEnd = month != null
+        ? Formatters.monthEnd(month)
+        : widget.existing?.periodEnd ?? Formatters.monthEnd(_recordedAt);
 
     if (_ebMode == _EbEntryMode.totalBill) {
       final total = double.tryParse(_amount.text.trim());
@@ -433,6 +437,7 @@ class _TransactionEntrySheetState
     final amount =
         eb != null ? eb.amount : (double.tryParse(_amount.text.trim()) ?? 0);
     final notes = _notes.text.trim();
+    final month = Formatters.parsePeriodKey(_billingPeriod);
     final ownerId = existing != null && existing.ownerId.isNotEmpty
         ? existing.ownerId
         : uid;
@@ -461,8 +466,12 @@ class _TransactionEntrySheetState
       recordedAt: _recordedAt,
       createdBy: createdBy,
       createdAt: existing?.createdAt ?? DateTime.now(),
-      periodStart: Formatters.monthStart(_recordedAt),
-      periodEnd: Formatters.monthEnd(_recordedAt),
+      periodStart: month != null
+          ? Formatters.monthStart(month)
+          : existing?.periodStart ?? Formatters.monthStart(_recordedAt),
+      periodEnd: month != null
+          ? Formatters.monthEnd(month)
+          : existing?.periodEnd ?? Formatters.monthEnd(_recordedAt),
     );
   }
 

@@ -41,6 +41,8 @@ export interface LedgerTransactionData {
     amount: number;
     paymentMethod: string;
     billingPeriod: string; /** YYYY-MM format */
+    periodStart?: Timestamp;
+    periodEnd?: Timestamp;
     ebDetails?: unknown;
     expenseCategory?: string;
     recordedAt: Timestamp;
