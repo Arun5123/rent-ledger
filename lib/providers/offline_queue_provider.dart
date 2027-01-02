@@ -13,6 +13,7 @@ import '../providers/app_providers.dart';
 /// - [retryFailed]: retry all failed/conflict mutations
 /// - [clearError]: clear the last error from a specific mutation by ID
 /// - [clearAllErrors]: clear errors from all mutations
+/// - [clearAll]: remove all queued mutations
 final offlineQueueProvider = Provider<OfflineQueueNotifier>((ref) {
   return OfflineQueueNotifier();
 });
@@ -84,8 +85,14 @@ class OfflineQueueNotifier extends Notifier<OfflineQueueState> {
     );
   }
 
-  @override
-  OfflineQueueState build() => throw UnsupportedError('build() is already called');
+  /// Clear all queued mutations.
+  ///
+  /// This discards every mutation in the queue (pending and terminal). Use
+  /// [clearAllErrors] when the intent is only to retry failed/conflict work.
+  Future<void> clearAll() async {
+    await ref.read(offlineMutationQueueProvider).clearAll();
+    state = state.copyWith(pendingCount: 0);
+  }
 }
 
 /// State holder for the offline queue notifier.

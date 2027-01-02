@@ -180,6 +180,18 @@ class OfflineMutationQueue {
     });
   }
 
+  /// Removes every queued mutation, dropping both pending and terminal entries.
+  ///
+  /// The queue is reset in place; this is the durable counterpart of the
+  /// "Clear all" action in [OfflineQueueScreen].
+  Future<void> clearAll() async {
+    await _synchronized(() async {
+      final prefs = await _preferences;
+      await prefs.remove(_storageKey);
+      await _writeToDisk(const <QueuedFirestoreMutation>[]);
+    });
+  }
+
   Future<List<QueuedFirestoreMutation>> _read() async {
     final raw = (await _preferences).getString(_storageKey);
     if (raw != null && raw.isNotEmpty) {

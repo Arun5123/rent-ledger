@@ -39,8 +39,8 @@ class _OfflineQueueScreenState extends ConsumerState<OfflineQueueScreen> {
     await _refresh();
   }
 
-  Future<void> _clearAllErrors() async {
-    await ref.read(offlineQueueProvider).clearAllErrors();
+  Future<void> _clearAll() async {
+    await ref.read(offlineQueueProvider).clearAll();
     await _refresh();
   }
 
@@ -72,7 +72,7 @@ class _OfflineQueueScreenState extends ConsumerState<OfflineQueueScreen> {
                   child: const Text('Retry All'),
                 ),
                 TextButton(
-                  onPressed: _clearAllErrors,
+                  onPressed: _clearAll,
                   child: const Text('Clear All'),
                 ),
               ],
