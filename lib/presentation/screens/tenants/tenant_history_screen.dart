@@ -11,6 +11,7 @@ import '../../../core/widgets/common_widgets.dart';
 import '../../../domain/models/enums.dart';
 import '../../../domain/models/tenant.dart';
 import '../../../providers/app_providers.dart';
+import "../../../providers/transaction_providers.dart";
 import '../../../providers/auth_providers.dart';
 import '../../../providers/tenant_providers.dart';
 
